@@ -220,6 +220,24 @@ h2{font-size:14px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;
 .catchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
 .catchips .chip{font-size:14px;padding:8px 12px;color:var(--ink)}
 .today-m{margin-bottom:12px}
+/* быстрая запись */
+.quick{margin-bottom:16px;padding:14px 16px}
+.qlbl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:8px}
+.qline{display:flex;gap:8px}
+.qline .inp{flex:1;font-size:16px;padding:11px 13px}
+.qhint{font-size:12.5px;color:var(--faint);margin-top:8px;line-height:1.6}
+.qhint b{font-weight:500;color:var(--muted);white-space:nowrap}
+#qres:empty{display:none}
+.qrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"ty cat amt ed" "ty note amt ed";column-gap:10px;align-items:center;width:100%;text-align:left;background:var(--sunk);border:1px solid transparent;border-radius:calc(var(--r) - 6px);padding:8px 12px;margin-top:8px;cursor:pointer}
+.qrow:hover{border-color:var(--line)}
+.qrow .pill{grid-area:ty}.qrow .qcat{grid-area:cat;font-weight:500;min-width:0}.qrow .qnote{grid-area:note;font-size:12px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.qrow .amt{grid-area:amt;white-space:nowrap}.qrow .qedit{grid-area:ed;color:var(--faint)}
+.qacts{display:flex;gap:8px;align-items:center;margin-top:8px}
+.qacts .faint{flex:1;font-size:12px}
+.sheet .qsheet{padding-bottom:14px;margin-bottom:14px;border-bottom:1px dashed var(--line)}
+.sheet .qsheet .qline .btn{white-space:nowrap}
+.sheet .qsheet .qhint{margin-top:6px}
+@media (max-width:640px){.quick{padding:12px;margin-bottom:12px}.qrow>.pill{display:none}.qrow{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"cat amt ed" "note amt ed"}.qacts .faint{display:none}.qacts{justify-content:flex-end}}
 
 /* ---------- оформления: data-skin на <html> ---------- */
 :root{--hero:var(--accent);--hero-ink:var(--accent-ink);--shadow:none}
@@ -336,6 +354,7 @@ h2{font-size:14px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;
     <button class="tab" role="tab" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Настройки</span></button>
   </nav>
   <div id="banner"></div>
+  <div id="quick" hidden></div>
   <main id="view"><div class="emptyst"><b>Загружаю бюджет…</b>Подключаюсь к хранилищу данных.</div></main>
 </div>
 <button class="fab" id="fab" aria-label="Добавить запись">＋<span class="lbl"> Запись</span></button>
@@ -547,6 +566,8 @@ function render(){
   const out=S.mode==="auth";
   document.querySelector(".tabs").hidden=out;document.querySelector(".month").hidden=out;
   $("#fab").hidden=out||S.readonly||UI.tab==="settings";
+  const qb=$("#quick");qb.hidden=out||S.readonly||!S.settings||!(S.ready.s&&S.ready.t)||!["overview","journal"].includes(UI.tab);
+  if(!qb.hidden)drawQuickRes();
   if(out){$("#banner").innerHTML="";$("#view").innerHTML=vLogin();return;}
   let ban="";
   if(S.loadErr)ban='<div class="banner">Не получилось загрузить данные. Проверьте подключение и обновите страницу.</div>';
@@ -687,7 +708,7 @@ function vJournal(){
   const groups={};list.forEach(t=>(groups[t.date]=groups[t.date]||[]).push(t));
   Object.keys(groups).forEach(d=>{const g=groups[d];const ex=sum(g.filter(t=>txType(t)!=="Доход"));
     html+=`<div class="jday"><h3><span>${wd(d)}, ${fmtDate(d)}</span><span>${ex?"−"+money(ex):""}</span></h3>`+g.map(t=>{const ty=txType(t);
-      return `<div class="jrow" data-edit="${esc(t.id)}" tabindex="0" role="button"><div class="nm"><div>${esc(t.cat)}${catType(t.cat)?"":' <span class="pill bad">нет в списке</span>'}</div><div>${esc(t.note||"")}</div></div><span class="pill t-${ty}">${ty}</span><span class="amt ${ty}">${ty==="Доход"?"+":"−"}${money(t.amount)}</span></div>`;}).join("")+`</div>`;});
+      return `<div class="jrow" data-edit="${esc(t.id)}" tabindex="0" role="button"><div class="nm"><div>${esc(t.cat)}${catType(t.cat)?"":' <span class="pill bad">нет в списке</span>'}${t.unsure?' <span class="pill warn" title="Сайт не был уверен в категории. Нажмите, чтобы проверить.">❓ проверьте</span>':""}</div><div>${esc(t.note||"")}</div></div><span class="pill t-${ty}">${ty}</span><span class="amt ${ty}">${ty==="Доход"?"+":"−"}${money(t.amount)}</span></div>`;}).join("")+`</div>`;});
   return html+`</div>`;
 }
 
@@ -737,35 +758,179 @@ function vSettings(){
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn" id="addCat" ${dis}>＋ Категория</button><span class="faint" style="align-self:center">Изменения сохраняются сразу.</span></div></section></div>`;
 }
 
+/* ---------- быстрая запись текстом: «600 кофе», «200 онай», «бонус 50000» ---------- */
+/* Разбор идёт прямо в браузере, без внешних сервисов. Категорию ищем так:
+   1) слова, которые вы уже исправляли (settings.learn); 2) названия ваших категорий; 3) словарь ниже. */
+const QDICT=[
+ // доходы
+ ["Зарплата","Доход","зарплат зп= оклад аванс айлық жалақы еңбекақы"],
+ ["Премия / бонус","Доход","бонус преми сыйақы"],
+ ["Подработка","Доход","подработ фриланс халтур қосымша шабашк"],
+ ["Кэшбэк и прочее","Доход","кэшбэк кэшбек кешбэк кешбек cashback возврат вернул стипенд пенси пособи алимент доход пришл поступ кіріс түсті түсім"],
+ // накопления
+ ["Подушка безопасности","Накопление","отлож накоплен копилк депозит жинақ подушк"],
+ // платежи
+ ["Аренда","Платёж","аренд квартплат пәтерақы жалдау"],
+ ["Коммуналка","Платёж","коммунал жкх кск= оси= осі= свет= электроэнерг отоплен газ= водоснаб жарық= коммуналдық"],
+ ["Мобильная связь","Платёж","связь сотов тариф beeline билайн kcell кселл activ актив tele2 теле2 altel алтел байланыс мобильн"],
+ ["Интернет","Платёж","интернет wifi вайфай казахтелеком kazakhtelecom"],
+ ["Подписки","Платёж","подписк netflix spotify youtube icloud apple кинопоиск okko ivi= chatgpt"],
+ // расходы
+ ["Кафе и доставка","Расход","кофе кафе капуч латте американо раф= чай= шай= напит сусын сок= лимонад кола пепси коктейл смузи обед ужин завтрак перекус ланч бургер пицц шаурм шаверм донер суши ролл лагман манты самса булоч булк пирож десерт морожен балмұздақ тәтті фастфуд kfc кфс макдон mcdonald starbucks coffee glovo глово wolt вольт chocofood доставк рестора столов кофейн асхана түскі кешкі таңғы еда= бар= пиво"],
+ ["Продукты","Расход","продукт магнум magnum small= смолл galmart галмарт анвар anvar супермаркет маркет магазин хлеб нан= молок сүт= мяс ет= яйц овощ фрукт вода= водичк сыр= куриц азық көкөніс жеміс тамақ базар картош гречк рис= масло сахар сосиск колбас йогурт кефир сметан печень конфет шоколад"],
+ ["Такси и транспорт","Расход","онай onay оңай такси taxi яндекс yandex indriver индрайвер uber убер автобус метро проезд транспорт бензин заправк топлив парковк каршеринг anytime электрич поезд жол= жолақы көлік жанармай тұрақ самокат whoosh маршрутк"],
+ ["Красота и уход","Расход","маникюр педикюр ногот стрижк парикмах барбер салон космет крем шампун бров ресниц макияж помад депиляц эпиляц шугар массаж тырнақ шаш= сұлулық духи парфюм"],
+ ["Одежда и обувь","Расход","одежд обув кроссов куртк плать джинс футболк носк брюк юбк кофт свитер шапк сумк zara киім аяқ= көйлек белье бельё"],
+ ["Здоровье и аптека","Расход","аптек лекарств таблет врач доктор стомат зуб анализ витамин больниц клиник поликлин дәрі емхана тіс= линз"],
+ ["Развлечения","Расход","кино cinema фильм концерт театр боулинг караоке игр клуб парк аттракц музей выставк steam playstation ойын демалыс квест"],
+ ["Подарки","Расход","подар сыйлық букет цвет гүл= той= тойға"],
+ ["Дом и быт","Расход","бытов хозтовар посуд мебел порошок моющ уборк ремонт лампоч полотен химчистк үй= тұрмыс"],
+ ["Обучение и книги","Расход","книг курс= курсы обучен урок репетит учеб школ университ универ тренинг english английск кітап оқу= сабақ"],
+].map(([cat,type,w])=>({cat,type,w:w.split(" ").map(x=>x.endsWith("=")?{s:x.slice(0,-1),exact:true}:{s:x,exact:false})}));
+const QDATE={"сегодня":0,"бүгін":0,"бугин":0,"бугін":0,"вчера":-1,"кеше":-1,"позавчера":-2,"алдыңғы":-2};
+const QSTOP=new Set(["на","за","в","во","и","с","для","по","от","мне","мен","тг","т","тенге","теңге","руб","кзт","kzt","расход","потратила","потратил","купила","купил","заплатила","заплатил","оплата","оплатила","оплатил","үшін","сатып","алдым","күні"]);
+const QINC=/^(\+|доход|пришл|поступ|получил|кіріс|түсті|түсім)/;
+const qnorm=s=>String(s||"").toLowerCase().replace(/ё/g,"е").trim();
+const qwords=s=>qnorm(s).match(/[\p{L}\d]+/gu)||[];
+const qstem=w=>w.slice(0,Math.min(w.length,5));
+// сумма: 5000 · 5 000 · 5к · 1,5к · 5000тг · 5 тыс
+const QAMT=/(?<![\p{L}\d])(\d{1,3}(?:[  ]\d{3})+(?!\d)|\d+(?:[.,]\d+)?)\s*(к(?!\p{L})|k(?!\p{L})|тыс\.?|мың)?\s*(тг|тенге|теңге|₸|т(?!\p{L}))?/gu;
+function qSplit(text){
+  // отдельные записи: через запятую, точку с запятой или с новой строки (запятая между цифрами — это дробь)
+  const parts=String(text).split(/\s*(?:[;\n]|,(?!\d)|(?<!\d),)\s*/).map(s=>s.trim()).filter(Boolean);
+  const out=[];
+  for(const p of parts){
+    const ms=[...p.matchAll(QAMT)];
+    if(ms.length<2){out.push(p);continue;}
+    // «кофе 900 булочка 400» → две записи; «900 кофе 400 булочка» → тоже две
+    const lead=p.slice(0,ms[0].index).trim()==="";
+    let prev=0;
+    ms.forEach((m,i)=>{
+      if(lead){const end=i+1<ms.length?ms[i+1].index:p.length;out.push(p.slice(m.index,end).trim());}
+      else{const end=m.index+m[0].length;out.push(p.slice(prev,end).trim());prev=end;if(i===ms.length-1){const tail=p.slice(prev).trim();if(tail)out[out.length-1]+=" "+tail;}}
+    });
+  }
+  return out.filter(Boolean);
+}
+function qFindCat(words,incomeHint){
+  const list=cats();const has=n=>list.find(c=>c.name===n);
+  const learn=S.settings?.learn||{};
+  for(const w of words)if(learn[w]&&has(learn[w]))return {cat:learn[w]};
+  // названия ваших категорий
+  const generic=new Set(["прочее","прочие","другое","разное"]);
+  for(const w of words){if(w.length<3||generic.has(w))continue;
+    for(const c of list){for(const cw of qwords(c.name)){if(cw.length<3||generic.has(cw))continue;
+      if(w===cw||(w.length>=4&&cw.length>=4&&qstem(w)===qstem(cw)))return {cat:c.name};}}}
+  // словарь
+  for(const e of QDICT){
+    const hit=e.w.some(k=>words.some(w=>k.exact?w===k.s:(w.startsWith(k.s))));
+    if(!hit)continue;
+    if(has(e.cat))return {cat:e.cat};
+    const same=list.find(c=>c.type===e.type);if(same)return {cat:same.name,unsure:true};
+  }
+  // не поняли
+  if(incomeHint){const inc=has("Кэшбэк и прочее")?"Кэшбэк и прочее":list.find(c=>c.type==="Доход")?.name;if(inc)return {cat:inc,unsure:true};}
+  const other=list.find(c=>c.type==="Расход"&&/проч|друг|разн/i.test(c.name))||[...list].reverse().find(c=>c.type==="Расход")||list[0];
+  return other?{cat:other.name,unsure:true}:null;
+}
+function qParseOne(seg){
+  const m=[...seg.matchAll(QAMT)][0];
+  if(!m)return {err:"не нашла сумму в «"+seg+"»"};
+  let amt=parseFloat(m[1].replace(/[  ]/g,"").replace(",","."));
+  if(m[2])amt*=1000;
+  if(!(amt>0))return {err:"не нашла сумму в «"+seg+"»"};
+  const rest=(seg.slice(0,m.index)+" "+seg.slice(m.index+m[0].length)).trim();
+  const incomeHint=/^\s*\+/.test(seg);
+  let shift=0;const noteParts=[];
+  for(const raw of rest.split(/\s+/)){
+    const w=qnorm(raw).replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu,"");
+    if(!w)continue;
+    if(w in QDATE){shift=QDATE[w];continue;}
+    if(w==="күні")continue;
+    const clean=raw.replace(/^[-–—:+]+|[,.;:]+$/g,"");if(clean)noteParts.push(clean);
+  }
+  const words=qwords(rest).filter(w=>!(w in QDATE)&&!QSTOP.has(w));
+  const found=qFindCat(words,incomeHint||words.some(w=>QINC.test(w)));
+  if(!found)return {err:"нет категорий: добавьте их в настройках"};
+  const note=noteParts.join(" ").replace(/\s+/g," ").trim();
+  return {date:addDays(todayIso(),shift),cat:found.cat,amount:Math.round(amt*100)/100,note:note?note.charAt(0).toUpperCase()+note.slice(1):"",type:catType(found.cat)||"Расход",src:"text",unsure:found.unsure||undefined,created:Date.now()};
+}
+function qParse(text){const ok=[],bad=[];for(const seg of qSplit(text)){const r=qParseOne(seg);if(r.err)bad.push(r.err);else ok.push(r);}return {ok,bad};}
+// запомнить исправление: слова из комментария → новая категория
+function qLearn(note,cat){
+  const ws=qwords(note).filter(w=>w.length>=3&&!QSTOP.has(w)&&!(w in QDATE)&&!/^\d+$/.test(w));
+  if(!ws.length||!S.settings)return;
+  const L=S.settings.learn=S.settings.learn||{};
+  ws.forEach(w=>{delete L[w];L[w]=cat;});
+  const keys=Object.keys(L);if(keys.length>400)keys.slice(0,keys.length-400).forEach(k=>delete L[k]);
+}
+const Q={last:[]};
+async function quickAdd(text,input){
+  if(S.readonly)return false;
+  const {ok,bad}=qParse(text);
+  if(!ok.length){toast(bad[0]?("Не поняла: "+bad[0]+". Напишите, например, «600 кофе»"):"Напишите сумму и на что, например «600 кофе»");return false;}
+  ok.forEach(t=>{t.id=newId();if(!t.unsure)delete t.unsure;});
+  S.tx.push(...ok);Q.last=ok.map(t=>t.id);
+  if(input)input.value="";
+  render();drawQuickRes();
+  toast(ok.length===1?"Добавлено: "+ok[0].cat+" "+money(ok[0].amount):"Добавлено записей: "+ok.length+(bad.length?" · не поняла: "+bad.length:""));
+  try{await sync();}catch(e){}
+  return true;
+}
+function dayWord(d){const k=dayDiff(d,todayIso());return k===0?"сегодня":k===1?"вчера":k===2?"позавчера":fmtDate(d);}
+function drawQuickRes(){
+  const box=$("#qres");if(!box)return;
+  const list=Q.last.map(id=>S.tx.find(t=>t.id===id)).filter(Boolean);
+  if(!list.length){box.innerHTML=`<div class="qhint">Например: <b>600 кофе</b> · <b>200 онай</b> · <b>бонус 50000</b> · <b>кеше 3000 тамақ</b> · <b>кофе 900, булочка 400</b></div>`;return;}
+  box.innerHTML=list.map(t=>{const ty=txType(t);return `<button type="button" class="qrow" data-edit="${esc(t.id)}" title="Нажмите, чтобы поменять категорию или сумму"><span class="pill t-${ty}">${ty}</span><span class="qcat">${esc(t.cat)}${t.unsure?' <span class="pill warn">❓ проверьте</span>':""}</span><span class="qnote">${esc(t.note||"")} · ${dayWord(t.date)}</span><b class="amt ${ty}">${ty==="Доход"?"+":"−"}${money(t.amount)}</b><span class="qedit">✎</span></button>`;}).join("")
+   +`<div class="qacts"><span class="faint">Нажмите на запись, чтобы поменять категорию: сайт запомнит.</span><button type="button" class="btn sm" id="qundo">Отменить</button><button type="button" class="iconbtn" id="qclose" aria-label="Скрыть" title="Скрыть">✕</button></div>`;
+}
+function initQuick(){
+  const el=$("#quick");
+  el.innerHTML=`<form class="quick card" id="qbar" autocomplete="off"><label class="qlbl" for="qin">✏️ Быстрая запись</label><div class="qline"><input id="qin" class="inp" enterkeyhint="done" autocapitalize="none" placeholder="600 кофе, 200 онай…" aria-label="Расход или доход текстом"><button class="btn primary" type="submit">Добавить</button></div><div id="qres"></div></form>`;
+  $("#qbar").onsubmit=async e=>{e.preventDefault();const inp=$("#qin");const v=inp.value.trim();if(!v){inp.focus();return;}await quickAdd(v,inp);};
+  el.addEventListener("click",async e=>{
+    if(e.target.id==="qclose"){Q.last=[];drawQuickRes();return;}
+    if(e.target.id==="qundo"){const ids=new Set(Q.last);Q.last=[];S.tx=S.tx.filter(t=>!ids.has(t.id));render();drawQuickRes();toast("Отменено");try{await sync();}catch(_){}return;}
+    const ed=e.target.closest("[data-edit]");if(ed){const t=S.tx.find(x=>x.id===ed.dataset.edit);if(t)openTx({...t});}
+  });
+  drawQuickRes();
+}
+
 /* ---------- modal: add / edit ---------- */
 function openTx(t){
   if(S.readonly)return;
   const isNew=!t;t=t||{date:(()=>{const c=monthCalc(UI.y,UI.m);return c.isCur?todayIso():iso(UI.y,UI.m,1);})(),cat:"",amount:"",note:""};
-  let ty=catType(t.cat)||UI.lastType||"Расход";
+  let ty=catType(t.cat)||UI.lastType||"Расход";const origCat=t.cat;
   const conf={del:false};
   const draw=()=>{
     const chips=cats().filter(c=>c.type===ty).map(c=>`<button type="button" class="chip" data-cat="${esc(c.name)}" aria-pressed="${c.name===t.cat}">${esc(c.name)}</button>`).join("");
-    $("#modal").innerHTML=`<div class="scrim" id="scrim"><form class="sheet" id="txf" autocomplete="off"><h2>${isNew?"Новая запись":"Изменить запись"}</h2>
+    $("#modal").innerHTML=`<div class="scrim" id="scrim"><div class="sheet"><h2>${isNew?"Новая запись":"Изменить запись"}</h2>
+    ${isNew?`<form class="qsheet" id="qmf" autocomplete="off"><label class="qlbl" for="qmin">✏️ Быстро, текстом</label><div class="qline"><input id="qmin" class="inp" enterkeyhint="done" autocapitalize="none" placeholder="600 кофе, 200 онай…"><button class="btn primary" type="submit">Добавить</button></div><div class="qhint">или заполните поля ниже</div></form>`:""}
+    <form id="txf" autocomplete="off">
     <div class="typechips">${TYPES.map(k=>`<button type="button" class="chip" data-ty="${k}" aria-pressed="${k===ty}">${k}</button>`).join("")}</div>
     <div class="flds"><label class="field full">Сумма, ₸<input id="fa" type="number" inputmode="decimal" min="0" step="any" required value="${t.amount}" style="font-size:22px;font-weight:600"></label>
     <div class="field full">Категория<div class="catchips">${chips||'<span class="faint">Нет категорий этого типа. Добавьте их в настройках.</span>'}</div></div>
     <label class="field">Дата<input id="fd" type="date" required value="${t.date}"></label>
     <label class="field full">Комментарий<input id="fn" value="${esc(t.note||"")}" placeholder="необязательно"></label></div>
     <div class="acts">${isNew?"":conf.del?`<button type="button" class="btn danger" id="fdel2">Да, удалить</button>`:`<button type="button" class="btn danger" id="fdel">Удалить</button>`}
-    <div><button type="button" class="btn" id="fcancel">Отмена</button><button class="btn primary" type="submit">${isNew?"Добавить":"Сохранить"}</button></div></div></form></div>`;
+    <div><button type="button" class="btn" id="fcancel">Отмена</button><button class="btn primary" type="submit">${isNew?"Добавить":"Сохранить"}</button></div></div></form></div></div>`;
     const keep=()=>{t.amount=$("#fa").value;t.date=$("#fd").value;t.note=$("#fn").value;};
     document.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{t.cat=b.dataset.cat;document.querySelectorAll("[data-cat]").forEach(x=>x.setAttribute("aria-pressed",x===b));});
     document.querySelectorAll("[data-ty]").forEach(b=>b.onclick=()=>{keep();ty=b.dataset.ty;t.cat="";draw();});
     $("#fcancel").onclick=close;$("#scrim").onclick=e=>{if(e.target.id==="scrim")close();};
+    if($("#qmf"))$("#qmf").onsubmit=async e=>{e.preventDefault();const v=$("#qmin").value.trim();if(!v){$("#qmin").focus();return;}const inp=$("#qmin");if(qParse(v).ok.length)close();await quickAdd(v,inp);};
     if($("#fdel"))$("#fdel").onclick=()=>{keep();conf.del=true;draw();};
     if($("#fdel2"))$("#fdel2").onclick=async()=>{close();try{await store.delTx(t.id);toast("Запись удалена");}catch(e){toast("Не удалось удалить: "+(e.code||e.message));}};
     $("#txf").onsubmit=async e=>{e.preventDefault();keep();const amt=parseFloat(String(t.amount).replace(",","."));
       if(!t.cat||!(amt>0)||!t.date){toast("Укажите сумму, категорию и дату");return;}
       const rec={date:t.date,cat:t.cat,amount:Math.round(amt*100)/100,note:t.note.trim(),type:ty,created:t.created||Date.now()};
+      if(t.src)rec.src=t.src;
+      if(!isNew&&t.src==="text"&&t.cat!==origCat)qLearn(rec.note,t.cat);
       UI.lastType=ty;close();
       try{if(isNew){await store.addTx(rec);toast("Добавлено: "+t.cat+" "+money(amt));}else{await store.updTx(t.id,rec);toast("Сохранено");}}catch(err){toast("Не удалось сохранить: "+(err.code||err.message));}
     };
-    if(!isMob())setTimeout(()=>$("#fa")?.focus(),30);
+    if(!isMob())setTimeout(()=>($("#qmin")||$("#fa"))?.focus(),30);
   };
   const close=()=>{$("#modal").innerHTML="";};
   draw();
@@ -823,6 +988,7 @@ async function exportCsv(){
   const csv="﻿"+rows.map(r=>r.map(x=>{x=String(x);return /[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;}).join(";")).join("\r\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="budget-journal.csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
 }
+initQuick();
 boot();
 })();
 </script>
