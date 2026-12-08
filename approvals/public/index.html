@@ -1,0 +1,1004 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Согласование счетов · Zhebe</title>
+<meta name="description" content="Согласование счетов на оплату для менеджеров, логистов и бухгалтерии.">
+<meta name="theme-color" content="#0d241e">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{
+  --ink:#16201c; --muted:#5d6b65; --faint:#8a9792; --line:#e2e7e4; --line-2:#cfd7d3;
+  --bg:#f3f5f4; --card:#fff; --pine:#0d241e; --pine-2:#173a30; --gold:#ffd003; --gold-h:#ffdc3d;
+  --blue:#1f4fae; --blue-bg:#e8eefb; --amber:#9a6200; --amber-bg:#fff3d6;
+  --red:#b42318; --red-bg:#fdecea; --green:#11713d; --green-bg:#e3f5ea; --gray-bg:#eef0ef;
+  --r:14px; --shadow:0 1px 2px rgba(16,32,28,.06),0 4px 16px rgba(16,32,28,.05);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+a{color:var(--blue)}
+h1,h2,h3{margin:0;line-height:1.2}
+h1{font-size:22px}h2{font-size:18px}h3{font-size:15px}
+p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:13px}.nowrap{white-space:nowrap}
+.mono{font-variant-numeric:tabular-nums}
+
+/* top bar */
+.top{background:var(--pine);color:#fff;padding:10px max(16px,env(safe-area-inset-left)) 0;position:sticky;top:0;z-index:20}
+.top-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none;min-width:0}
+.brand .plate{background:#fbf8f1;border-radius:9px;padding:4px 8px;display:flex;flex:none}
+.brand .plate img{height:30px;width:auto;display:block}
+.brand b{font-size:16px;letter-spacing:.01em;white-space:nowrap}
+.spacer{flex:1}
+.who{display:flex;align-items:center;gap:8px;position:relative}
+.who button.me{background:var(--pine-2);border:1px solid #2c5446;color:#fff;border-radius:999px;padding:6px 12px 6px 6px;display:flex;align-items:center;gap:8px;max-width:260px}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--gold);color:#2a1d05;display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
+.who .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.menu{position:absolute;right:0;top:calc(100% + 6px);background:#fff;color:var(--ink);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;min-width:220px;z-index:30}
+.menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 12px;border-radius:8px}
+.menu button:hover{background:var(--bg)}
+.menu .info{padding:8px 12px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.tabs{max-width:1240px;margin:8px auto 0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs a{color:#cfe0d8;text-decoration:none;padding:10px 14px;border-radius:10px 10px 0 0;white-space:nowrap;font-weight:600;font-size:14px;display:flex;align-items:center;gap:7px}
+.tabs a:hover{color:#fff;background:rgba(255,255,255,.06)}
+.tabs a.on{background:var(--bg);color:var(--ink)}
+.badge{background:var(--gold);color:#2a1d05;border-radius:999px;font-size:12px;font-weight:800;padding:1px 7px;min-width:20px;text-align:center}
+.tabs a.on .badge{background:var(--pine);color:#fff}
+
+main{max-width:1240px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-left)) calc(60px + env(safe-area-inset-bottom))}
+.head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+.pad{padding:18px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+
+/* buttons */
+.btn{border:1px solid var(--line-2);background:#fff;border-radius:10px;padding:9px 14px;font-weight:600;display:inline-flex;align-items:center;gap:7px;justify-content:center;text-decoration:none;color:var(--ink);line-height:1.2}
+.btn:hover{border-color:#aab6b0;background:#fafbfa}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:#2a1d05}
+.btn.primary:hover{background:var(--gold-h)}
+.btn.dark{background:var(--pine);border-color:var(--pine);color:#fff}
+.btn.ok{background:var(--green);border-color:var(--green);color:#fff}
+.btn.no{background:#fff;border-color:#e7b4ae;color:var(--red)}
+.btn.no:hover{background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:rgba(0,0,0,.05)}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:8px}
+.btn.lg{padding:12px 18px;font-size:16px}
+.btn:disabled{opacity:.55;cursor:default}
+
+/* forms */
+label.f{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--muted)}
+label.f .req{color:var(--red)}
+input.i,select.i,textarea.i{width:100%;border:1px solid var(--line-2);border-radius:10px;padding:10px 12px;background:#fff;font-size:15px;color:var(--ink);font-weight:400}
+textarea.i{min-height:80px;resize:vertical}
+input.i:focus,select.i:focus,textarea.i:focus{outline:2px solid var(--pine);outline-offset:0;border-color:transparent}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:500;color:var(--ink);font-size:14px;cursor:pointer}
+.check input{width:18px;height:18px;margin-top:2px;accent-color:var(--pine);flex:none}
+.seg{display:flex;border:1px solid var(--line-2);border-radius:10px;overflow:hidden;background:#fff}
+.seg label{flex:1;text-align:center;padding:9px 12px;white-space:nowrap;cursor:pointer;font-weight:600;font-size:14px;border-right:1px solid var(--line-2);color:var(--muted)}
+.seg label:last-child{border-right:0}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg input:checked+span{color:var(--ink)}
+.seg label:has(input:checked){background:var(--pine);color:#fff}
+.seg label:has(input:checked) span{color:#fff}
+.seg label.su-urgent:has(input:checked){background:#d97706}
+.seg label.su-asap:has(input:checked){background:var(--red)}
+.err{background:var(--red-bg);color:var(--red);border-radius:10px;padding:10px 12px;font-size:14px}
+.note{background:var(--blue-bg);color:#1c3d82;border-radius:10px;padding:10px 12px;font-size:14px}
+
+/* dropzone */
+.drop{border:2px dashed var(--line-2);border-radius:12px;padding:18px;text-align:center;background:#fafbfa;transition:.15s}
+.drop.over{border-color:var(--pine);background:#eef5f1}
+.files{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.file{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;text-align:left}
+.file .ic{width:36px;height:36px;border-radius:8px;background:var(--gray-bg);display:grid;place-items:center;font-size:11px;font-weight:800;color:var(--muted);flex:none;overflow:hidden}
+.file .ic img{width:100%;height:100%;object-fit:cover}
+.file .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.file .st{font-size:12px;color:var(--faint)}
+
+/* approver picker */
+.picker{border:1px solid var(--line-2);border-radius:12px;overflow:hidden;background:#fff}
+.picker .search{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 12px;width:100%}
+.picker .search:focus{outline:none;background:#fafbfa}
+.picker .list{max-height:260px;overflow:auto}
+.picker label{display:flex;gap:10px;padding:9px 12px;align-items:center;border-bottom:1px solid var(--line);cursor:pointer}
+.picker label:last-child{border-bottom:0}
+.picker label:hover{background:#fafbfa}
+.picker input{width:18px;height:18px;accent-color:var(--pine)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{background:var(--pine);color:#fff;border-radius:999px;padding:4px 6px 4px 10px;font-size:13px;display:inline-flex;align-items:center;gap:4px}
+.chip button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:50%;width:20px;height:20px;line-height:1;padding:0}
+
+/* pills */
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.s-pending{background:var(--amber-bg);color:var(--amber)}
+.s-rejected{background:var(--red-bg);color:var(--red)}
+.s-approved{background:var(--blue-bg);color:var(--blue)}
+.s-paid{background:var(--green-bg);color:var(--green)}
+.s-cancelled{background:var(--gray-bg);color:var(--muted)}
+.u-normal{background:var(--gray-bg);color:var(--muted)}
+.u-urgent{background:#ffedd5;color:#b45309}
+.u-asap{background:var(--red);color:#fff}
+
+/* table */
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.toolbar .i{max-width:320px}
+.toolbar select.i{width:auto}
+table.t{width:100%;border-collapse:collapse}
+.t th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--faint);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:700;white-space:nowrap}
+.t td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+.t tr:last-child td{border-bottom:0}
+.t tbody tr{cursor:pointer}
+.t tbody tr:hover{background:#fafcfb}
+.t tr.mine-turn{background:#fffbea}
+.t .num{font-weight:700;color:var(--muted)}
+.t .amt{text-align:right;font-weight:700;white-space:nowrap}
+.dots{display:flex;gap:3px;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;background:#d6dcd9}
+.dot.approved{background:var(--green)}.dot.rejected{background:var(--red)}
+.empty{padding:50px 20px;text-align:center;color:var(--muted)}
+.empty .big{font-size:40px;margin-bottom:8px}
+.totals{display:flex;gap:10px;flex-wrap:wrap}
+.total{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.total b{font-size:18px;display:block}
+.cards{display:none}
+.rc{display:block;padding:14px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
+.rc:last-child{border-bottom:0}
+.rc.mine-turn{background:#fffbea}
+.rc .l1{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.rc .l2{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+
+/* detail */
+.detail{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(340px,1fr);gap:18px;align-items:start}
+.viewer{position:sticky;top:120px}
+.pdfv{height:calc(100vh - 210px);min-height:520px;overflow:auto;border-radius:0 0 var(--r) var(--r);background:#525659;padding:12px;display:flex;flex-direction:column;gap:12px;align-items:center}
+.pdfv canvas{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35);display:block;max-width:100%;cursor:zoom-in}
+.pdfv iframe{width:100%;flex:1;border:0;background:#fff}
+.pdfv .pv-msg{color:#e5e7eb;margin:auto;text-align:center;padding:20px}
+.viewer .vh{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:8px 12px;font-size:14px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;word-break:break-word}
+.amount-big{font-size:26px;font-weight:800;letter-spacing:-.01em}
+.appr{display:flex;flex-direction:column}
+.ap{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.ap:last-child{border-bottom:0}
+.ap .mk{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;flex:none;font-size:14px}
+.ap.pending .mk{background:var(--gray-bg);color:var(--faint)}
+.ap.approved .mk{background:var(--green-bg);color:var(--green)}
+.ap.rejected .mk{background:var(--red-bg);color:var(--red)}
+.ap .cm{margin-top:6px;background:var(--bg);border-radius:10px;padding:8px 10px;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.action{border:2px solid var(--gold);background:#fffdf2}
+.action.pay{border-color:#9fd6b5;background:#f4fbf6}
+.hist{display:flex;flex-direction:column;gap:10px}
+.h{display:flex;gap:10px;font-size:14px}
+.h .ic{width:26px;height:26px;border-radius:50%;background:var(--gray-bg);display:grid;place-items:center;font-size:13px;flex:none}
+.h .tx{white-space:pre-wrap;word-break:break-word}
+.back{display:inline-flex;align-items:center;gap:6px;color:var(--muted);text-decoration:none;font-weight:600}
+.back:hover{color:var(--ink)}
+.linklist{display:flex;flex-direction:column;gap:6px}
+.linklist button{background:none;border:0;color:var(--blue);text-align:left;padding:0;text-decoration:underline;font-size:14px}
+
+/* login */
+.auth{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--pine);background-image:radial-gradient(900px 500px at 50% -10%,#1d4a3c 0,transparent 60%)}
+.auth .card{width:100%;max-width:400px}
+.auth .logo{background:#fbf8f1;border-radius:12px;padding:10px 14px;display:inline-flex;margin-bottom:6px}
+.auth .logo img{height:54px}
+
+/* modal + toast */
+.modal{position:fixed;inset:0;background:rgba(10,20,16,.5);display:grid;place-items:center;padding:16px;z-index:50}
+.modal .card{width:100%;max-width:460px;max-height:calc(100vh - 32px);overflow:auto}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--pine);color:#fff;padding:12px 18px;border-radius:12px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100% - 32px)}
+.spin{width:18px;height:18px;border:2.5px solid rgba(0,0,0,.15);border-top-color:currentColor;border-radius:50%;animation:sp .8s linear infinite;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.loading{padding:60px;text-align:center;color:var(--muted)}
+.cred{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border-radius:10px;padding:12px;white-space:pre-wrap;font-size:14px}
+.roles{display:flex;gap:4px;flex-wrap:wrap}
+.role{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--gray-bg);color:var(--muted)}
+.role.a{background:#fde68a;color:#78350f}.role.p{background:var(--blue-bg);color:var(--blue)}.role.b{background:var(--green-bg);color:var(--green)}.role.x{background:var(--red-bg);color:var(--red)}
+
+@media (max-width:980px){
+  .detail{grid-template-columns:1fr}
+  .viewer{position:static}
+  .pdfv{height:auto;min-height:300px;max-height:none}
+}
+@media (max-width:760px){
+  .tbl{display:none}.cards{display:block}
+  .grid2{grid-template-columns:1fr}
+  .brand b{display:none}
+  .who .nm{display:none}
+  .who button.me{padding:4px}
+  .top-in{flex-wrap:nowrap}
+  .seg label{white-space:normal;padding:9px 6px}
+  .toolbar .seg{flex:1 1 100%!important}
+  .toolbar .seg label{white-space:nowrap;font-size:13px;padding:9px 4px}
+  main{padding-top:14px}
+  .kv{grid-template-columns:100px 1fr}
+  .toolbar .i{max-width:none}
+}
+@media print{.top,.no-print{display:none!important}body{background:#fff}}
+</style>
+</head>
+<body>
+<div id="app"><div class="loading"><span class="spin"></span></div></div>
+<div id="modal-root"></div>
+
+<script>
+"use strict";
+// ---------- helpers ----------
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const TOKEN_KEY = "appr_token";
+let token = localStorage.getItem(TOKEN_KEY);
+let me = null;
+let cache = { requests: null, approvers: null };
+const CUR = { KZT: "₸", USD: "$", EUR: "€", RUB: "₽", CNY: "¥" };
+const STATUS = { pending: "На согласовании", rejected: "Отклонён", approved: "Согласован · к оплате", paid: "Оплачен", cancelled: "Отозван" };
+const URG = { normal: "Обычная", urgent: "Срочно", asap: "Очень срочно" };
+const MAX_TOTAL = 4 * 1024 * 1024;
+
+const money = (n, c) => Number(n || 0).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (CUR[c] || c || "");
+const no = (n) => "№ " + String(n || 0).padStart(4, "0");
+const dt = (ts) => ts ? new Date(ts).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "";
+const dShort = (ts) => ts ? new Date(ts).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "";
+const ymd = (s) => s ? s.split("-").reverse().join(".") : "";
+const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+const kb = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + " МБ" : Math.max(1, Math.round(b / 1024)) + " КБ";
+const pill = (st) => `<span class="pill s-${st}">${esc(STATUS[st] || st)}</span>`;
+const urg = (u) => `<span class="pill u-${u}">${u === "asap" ? "🔥 " : u === "urgent" ? "⚡ " : ""}${esc(URG[u] || u)}</span>`;
+
+function toast(msg, ms = 2600) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+
+async function api(method, path, body, opts = {}) {
+  const headers = {};
+  if (token) headers.authorization = "Bearer " + token;
+  let payload;
+  if (opts.raw) { payload = body; }
+  else if (body !== undefined) { headers["content-type"] = "application/json"; payload = JSON.stringify(body); }
+  let res;
+  try { res = await fetch("/api/" + path, { method, headers, body: payload }); }
+  catch { throw new Error("Нет связи с сервером. Проверьте интернет."); }
+  if (opts.blob && res.ok) return res.blob();
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (res.status === 401 && path !== "login") { logout(true); throw new Error(data.message || "Сеанс истёк."); }
+  if (!res.ok) throw new Error(data.message || "Ошибка " + res.status);
+  return data;
+}
+function logout(silent) {
+  token = null; me = null; cache = { requests: null, approvers: null };
+  localStorage.removeItem(TOKEN_KEY);
+  if (!silent) location.hash = "";
+  renderAuth();
+}
+async function busy(btn, fn) {
+  if (btn.disabled) return;
+  const html = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+  try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = html; }
+}
+function showErr(el, e) { el.hidden = false; el.textContent = e.message || String(e); el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+
+async function fetchBlob(path) {
+  return api("GET", path, undefined, { blob: true });
+}
+async function download(path, name) {
+  const b = await fetchBlob(path + (path.includes("?") ? "&" : "?") + "dl=1");
+  const u = URL.createObjectURL(b);
+  const a = document.createElement("a");
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 30000);
+}
+async function openBlob(path) {
+  const w = window.open("", "_blank");
+  try {
+    const b = await fetchBlob(path);
+    const u = URL.createObjectURL(b);
+    if (w) w.location = u; else location.href = u;
+  } catch (e) { if (w) w.close(); toast(e.message); }
+}
+
+// Сжатие фото перед загрузкой: длинная сторона до 2200 px, JPEG.
+async function prepareFile(file) {
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  if (isPdf) {
+    if (file.size > MAX_TOTAL) throw new Error(`«${file.name}» больше 4 МБ. Сожмите PDF (например, на ilovepdf.com) или сфотографируйте счёт.`);
+    return file;
+  }
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|heic|heif|webp)$/i.test(file.name)) throw new Error(`«${file.name}»: подходят только PDF и фото (JPG, PNG).`);
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch {
+    bmp = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error(`Не удалось открыть «${file.name}». Сохраните фото как JPG.`)); im.src = URL.createObjectURL(file); });
+  }
+  const w0 = bmp.width, h0 = bmp.height, k = Math.min(1, 2200 / Math.max(w0, h0));
+  const c = document.createElement("canvas");
+  c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  let q = 0.85, blob;
+  do { blob = await new Promise((r) => c.toBlob(r, "image/jpeg", q)); q -= 0.12; } while (blob && blob.size > 1.6 * 1048576 && q > 0.4);
+  if (!blob) throw new Error("Не удалось обработать фото.");
+  const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+  return new File([blob], name, { type: "image/jpeg" });
+}
+async function uploadFile(f) {
+  return api("POST", "files?name=" + encodeURIComponent(f.name), f, { raw: true });
+}
+
+// ---------- auth screens ----------
+async function renderAuth() {
+  const app = $("#app");
+  app.innerHTML = '<div class="auth"><div class="loading" style="color:#cfe0d8"><span class="spin"></span></div></div>';
+  let hasUsers = true;
+  try { hasUsers = (await api("GET", "status")).hasUsers; } catch {}
+  const setup = !hasUsers;
+  app.innerHTML = `
+  <div class="auth"><form class="card pad stack" id="authf" autocomplete="on">
+    <div><span class="logo"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span></div>
+    <div class="stack" style="gap:4px">
+      <h1>${setup ? "Первый запуск" : "Согласование счетов"}</h1>
+      <p class="muted small">${setup ? "Создайте аккаунт администратора. Потом вы сами выдадите логины и пароли менеджерам, логистам и бухгалтерии." : "Войдите с логином и паролем, которые выдал администратор."}</p>
+    </div>
+    ${setup ? `<label class="f">ФИО<input class="i" name="name" required autocomplete="name" placeholder="Фамилия Имя Отчество"></label>
+    <label class="f">Должность<input class="i" name="position" placeholder="Например: Директор"></label>` : ""}
+    <label class="f">Логин<input class="i" name="login" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="${setup ? "латиницей, например admin" : ""}"></label>
+    <label class="f">Пароль<input class="i" name="password" type="password" required autocomplete="${setup ? "new-password" : "current-password"}" minlength="6"></label>
+    <div class="err" hidden></div>
+    <button class="btn primary lg" type="submit">${setup ? "Создать и войти" : "Войти"}</button>
+  </form></div>`;
+  $("#authf").onsubmit = (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    const err = $(".err", e.target);
+    busy($("button[type=submit]", e.target), async () => {
+      try {
+        const d = await api("POST", setup ? "setup" : "login", fd);
+        token = d.token; me = d.user; localStorage.setItem(TOKEN_KEY, token);
+        start();
+      } catch (ex) { showErr(err, ex); }
+    });
+  };
+}
+
+// ---------- shell ----------
+function counts() {
+  const list = cache.requests || [];
+  const inbox = list.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")).length;
+  const pay = list.filter((r) => r.status === "approved").length;
+  const fix = list.filter((r) => r.author === me.login && r.status === "rejected").length;
+  return { inbox, pay, fix };
+}
+function renderShell() {
+  const c = counts();
+  const isBuh = me.accountant || me.admin;
+  const tabs = [
+    me.approver ? ["inbox", "На согласование", c.inbox] : null,
+    ["mine", "Мои заявки", c.fix],
+    isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
+    (me.admin || me.accountant) ? ["all", "Все заявки", 0] : null,
+    me.admin ? ["users", "Сотрудники", 0] : null,
+  ].filter(Boolean);
+  const route = (location.hash.slice(2).split("/")[0]) || "";
+  document.title = (c.inbox + (isBuh ? c.pay : 0) ? `(${c.inbox + (isBuh ? c.pay : 0)}) ` : "") + "Согласование счетов · Zhebe";
+  const roles = [me.admin && "администратор", me.approver && "согласующий", me.accountant && "бухгалтерия"].filter(Boolean).join(", ") || "сотрудник";
+  return `
+  <header class="top no-print"><div class="top-in">
+    <a class="brand" href="#/"><span class="plate"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span><b>Согласование счетов</b></a>
+    <span class="spacer"></span>
+    <a class="btn primary sm" href="#/new">＋ Новая заявка</a>
+    <div class="who">
+      <button class="me" id="mebtn" aria-haspopup="true"><span class="avatar">${esc(initials(me.name))}</span><span class="nm">${esc(me.name)}</span></button>
+      <div class="menu" id="menu" hidden>
+        <div class="info"><b>${esc(me.name)}</b><div class="small muted">${esc(me.position || "")}${me.position ? " · " : ""}${esc(roles)}</div><div class="small faint">логин: ${esc(me.login)}</div></div>
+        <button id="m-pw">🔑 Сменить пароль</button>
+        <button id="m-out">↩ Выйти</button>
+      </div>
+    </div>
+  </div>
+  <nav class="tabs">${tabs.map(([k, t, n]) => `<a href="#/${k}" class="${route === k ? "on" : ""}">${t}${n ? `<span class="badge">${n}</span>` : ""}</a>`).join("")}</nav>
+  </header>
+  <main id="view"></main>`;
+}
+function bindShell() {
+  const mb = $("#mebtn"), menu = $("#menu");
+  mb.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  document.addEventListener("click", () => { if (menu) menu.hidden = true; }, { once: true });
+  $("#m-out").onclick = () => logout();
+  $("#m-pw").onclick = () => { menu.hidden = true; changePassword(); };
+}
+
+async function loadRequests(force) {
+  if (!cache.requests || force) cache.requests = (await api("GET", "req")).requests;
+  return cache.requests;
+}
+
+function refreshTabs() {
+  const d = document.createElement("div");
+  d.innerHTML = renderShell();
+  const cur = $("#app .tabs");
+  if (cur) cur.replaceWith($(".tabs", d));
+}
+let renderSeq = 0;
+async function router() {
+  if (!me) return;
+  const seq = ++renderSeq;
+  const [route, arg] = location.hash.slice(2).split("/");
+  if (!route) {
+    await loadRequests().catch(() => {});
+    const c = counts();
+    location.replace(me.approver && c.inbox ? "#/inbox" : (me.accountant ? "#/pay" : "#/mine"));
+    return;
+  }
+  $("#app").innerHTML = renderShell();
+  bindShell();
+  const view = $("#view");
+  view.innerHTML = '<div class="loading"><span class="spin"></span></div>';
+  window.scrollTo(0, 0);
+  if (!cache.requests && ["new", "edit", "req", "users"].includes(route)) loadRequests().then(() => seq === renderSeq && refreshTabs()).catch(() => {});
+  try {
+    if (route === "new") return viewForm(view, null);
+    if (route === "edit") return viewForm(view, arg);
+    if (route === "req") return viewDetail(view, arg, seq);
+    if (route === "users" && me.admin) return viewUsers(view);
+    await loadRequests(true);
+    if (seq !== renderSeq) return;
+    refreshTabs();
+    viewList(view, route);
+  } catch (e) {
+    view.innerHTML = `<div class="card pad"><div class="err">${esc(e.message)}</div></div>`;
+  }
+}
+
+// ---------- lists ----------
+const LIST_TITLES = {
+  inbox: ["Ждут вашего согласования", "Счета, где вы в списке согласующих."],
+  mine: ["Мои заявки", "Счета, которые вы отправили на согласование."],
+  pay: ["Бухгалтерия", "Счета, которые согласовали все. Оплатите и прикрепите платёжку."],
+  all: ["Все заявки", ""],
+};
+const listState = { q: "", status: "", sub: { inbox: "todo", pay: "todo", mine: "active" } };
+
+function viewList(view, route) {
+  if (!LIST_TITLES[route]) { location.replace("#/"); return; }
+  const all = cache.requests || [];
+  const subs = {
+    inbox: [["todo", "Ждут меня"], ["done", "Я уже решил(а)"]],
+    mine: [["active", "В работе"], ["all", "Все мои"]],
+    pay: [["todo", "К оплате"], ["paid", "Оплаченные"], ["wait", "Ещё согласуются"]],
+  }[route];
+  const sub = listState.sub[route];
+  let list;
+  if (route === "inbox") {
+    const mine = all.filter((r) => r.approvers.some((a) => a.login === me.login));
+    list = sub === "todo" ? mine.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending"))
+                          : mine.filter((r) => !(r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")));
+  } else if (route === "mine") {
+    const mine = all.filter((r) => r.author === me.login);
+    list = sub === "active" ? mine.filter((r) => ["pending", "rejected", "approved"].includes(r.status)) : mine;
+  } else if (route === "pay") {
+    list = all.filter((r) => sub === "todo" ? r.status === "approved" : sub === "paid" ? r.status === "paid" : r.status === "pending");
+    if (sub === "todo") list.sort((a, b) => urgRank(b) - urgRank(a) || (a.dueDate || "9").localeCompare(b.dueDate || "9") || a.created - b.created);
+  } else list = all;
+
+  const [title, sub2] = LIST_TITLES[route];
+  let totals = "";
+  if (route === "pay" && sub === "todo" && list.length) {
+    const by = {};
+    list.forEach((r) => { by[r.currency] = (by[r.currency] || 0) + r.amount; });
+    totals = `<div class="totals">${Object.entries(by).map(([c, s]) => `<div class="total"><span class="small muted">К оплате, ${esc(c)}</span><b class="mono">${money(s, c)}</b></div>`).join("")}</div>`;
+  }
+  view.innerHTML = `
+    <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>${title}</h1>${sub2 ? `<p class="muted small">${sub2}</p>` : ""}</div>${totals}</div>
+    <div class="card">
+      <div class="toolbar">
+        ${subs ? `<div class="seg" style="flex:none">${subs.map(([k, t]) => `<label><input type="radio" name="sub" value="${k}" ${k === sub ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>` : ""}
+        <input class="i" id="q" type="search" placeholder="Поиск: клиент, агент, №, сумма" value="${esc(listState.q)}">
+        ${route === "all" ? `<select class="i" id="stf"><option value="">Все статусы</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${listState.status === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
+        <span class="spacer"></span>
+        <button class="btn ghost sm" id="refresh" title="Обновить">⟳ Обновить</button>
+      </div>
+      <div id="listbody"></div>
+    </div>`;
+  const draw = () => {
+    const q = listState.q.trim().toLowerCase();
+    let rows = list;
+    if (route === "all" && listState.status) rows = rows.filter((r) => r.status === listState.status);
+    if (q) rows = rows.filter((r) => [no(r.no), String(r.no), r.client, r.agent, r.authorName, String(r.amount), money(r.amount, r.currency)].join(" ").toLowerCase().includes(q));
+    $("#listbody").innerHTML = rows.length ? renderRows(rows, route) : `<div class="empty"><div class="big">${route === "inbox" && sub === "todo" ? "✅" : route === "pay" && sub === "todo" ? "🧾" : "📭"}</div>${q ? "Ничего не найдено." : route === "inbox" && sub === "todo" ? "Всё согласовано, новых счетов нет." : route === "pay" && sub === "todo" ? "Нет счетов к оплате." : route === "mine" ? 'Заявок пока нет. <a href="#/new">Создать первую</a>' : "Пусто."}</div>`;
+  };
+  draw();
+  $("#q").oninput = (e) => { listState.q = e.target.value; draw(); };
+  if ($("#stf")) $("#stf").onchange = (e) => { listState.status = e.target.value; draw(); };
+  $$("input[name=sub]").forEach((r) => (r.onchange = () => { listState.sub[route] = r.value; viewList(view, route); }));
+  $("#refresh").onclick = (e) => busy(e.currentTarget, async () => { await loadRequests(true); router(); });
+}
+const urgRank = (r) => ({ asap: 2, urgent: 1 }[r.urgency] || 0);
+function myTurn(r) { return r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending"); }
+function apprDots(r) {
+  const done = r.approvers.filter((a) => a.status === "approved").length;
+  return `<span class="dots" title="${esc(r.approvers.map((a) => a.name + ": " + ({ approved: "согласовал(а)", rejected: "отклонил(а)", pending: "ждём" }[a.status])).join("\n"))}">${r.approvers.map((a) => `<span class="dot ${a.status}"></span>`).join("")}<span class="small muted" style="margin-left:4px">${done}/${r.approvers.length}</span></span>`;
+}
+function renderRows(rows, route) {
+  const tbl = `<div class="tbl"><table class="t"><thead><tr><th>№</th><th>Дата</th><th>Клиент / агент</th><th style="text-align:right">Сумма</th><th>Срочность</th><th>Согласование</th><th>Статус</th>${route !== "mine" ? "<th>Инициатор</th>" : ""}</tr></thead><tbody>
+  ${rows.map((r) => `<tr data-id="${esc(r.id)}" class="${myTurn(r) ? "mine-turn" : ""}">
+    <td class="num">${no(r.no)}</td>
+    <td class="small nowrap">${dShort(r.created)}</td>
+    <td><b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}</div></td>
+    <td class="amt mono">${money(r.amount, r.currency)}</td>
+    <td>${urg(r.urgency)}${r.dueDate ? `<div class="small muted nowrap">до ${ymd(r.dueDate)}</div>` : ""}</td>
+    <td>${apprDots(r)}</td>
+    <td>${pill(r.status)}</td>
+    ${route !== "mine" ? `<td class="small">${esc(r.authorName)}</td>` : ""}
+  </tr>`).join("")}</tbody></table></div>`;
+  const cards = `<div class="cards">${rows.map((r) => `<a class="rc ${myTurn(r) ? "mine-turn" : ""}" href="#/req/${esc(r.id)}">
+    <div class="l1"><b>${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}</b></div>
+    <div class="small muted">${no(r.no)} · ${esc(r.agent)} · ${dShort(r.created)}${route !== "mine" ? " · " + esc(r.authorName) : ""}</div>
+    <div class="l2">${pill(r.status)} ${r.urgency !== "normal" ? urg(r.urgency) : ""} ${apprDots(r)}</div>
+  </a>`).join("")}</div>`;
+  setTimeout(() => $$("tr[data-id]").forEach((tr) => (tr.onclick = () => (location.hash = "#/req/" + tr.dataset.id))));
+  return tbl + cards;
+}
+
+// ---------- new / edit form ----------
+async function viewForm(view, editId) {
+  let r = null;
+  const [apprs] = await Promise.all([
+    cache.approvers ? Promise.resolve(cache.approvers) : api("GET", "approvers").then((d) => (cache.approvers = d.approvers)),
+    editId ? api("GET", "req/" + editId).then((d) => (r = d.request)) : null,
+  ]);
+  const files = []; // {file?, id?, name, size, type, status, keep?}
+  if (r) r.files.forEach((f) => files.push({ id: f.id, name: f.name, size: f.size, type: f.type, keep: true, status: "done" }));
+  const chosen = new Set(r ? r.approvers.map((a) => a.login) : []);
+  const v = (k, d = "") => esc(r ? r[k] ?? d : d);
+
+  view.innerHTML = `
+  <a class="back" href="${r ? "#/req/" + esc(r.id) : "#/mine"}">← Назад</a>
+  <div class="head" style="margin-top:8px"><h1>${r ? "Исправить заявку " + no(r.no) : "Новая заявка на оплату"}</h1></div>
+  ${r ? `<div class="note" style="margin-bottom:14px">После отправки все решения сбросятся и согласование начнётся заново.</div>` : ""}
+  <form id="rf" class="grid2" style="align-items:start" novalidate>
+    <div class="card pad stack">
+      <h2>1. Счёт</h2>
+      <div class="drop" id="drop">
+        <div style="font-size:30px">📄</div>
+        <p><b>Прикрепите скан или фото счёта</b></p>
+        <p class="small muted">PDF, JPG или PNG. Можно несколько страниц. Всего до 4 МБ, фото сожмутся сами.</p>
+        <div class="row" style="justify-content:center;margin-top:10px">
+          <label class="btn dark">📎 Выбрать файл<input type="file" id="fi" accept="application/pdf,image/*" multiple hidden></label>
+          <label class="btn">📷 Сфотографировать<input type="file" id="fc" accept="image/*" capture="environment" hidden></label>
+        </div>
+        <div class="files" id="flist"></div>
+      </div>
+      <div class="grid2">
+        <label class="f">Клиент <span class="req"></span><input class="i" name="client" required value="${v("client")}" placeholder="Например: ТОО «Альфа»"></label>
+        <label class="f">Агент<input class="i" name="agent" required value="${v("agent")}" placeholder="Кому платим"></label>
+      </div>
+      <label class="f">Сумма к оплате
+        <div class="grid3"><input class="i mono" name="amount" inputmode="decimal" required value="${r ? esc(String(r.amount).replace(".", ",")) : ""}" placeholder="0,00">
+        <select class="i" name="currency">${Object.keys(CUR).map((c) => `<option ${(r ? r.currency : "KZT") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+      </label>
+      <div class="f" style="display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--muted)">Срочность оплаты
+        <div class="seg">${Object.entries(URG).map(([k, t]) => `<label class="su-${k}"><input type="radio" name="urgency" value="${k}" ${(r ? r.urgency : "normal") === k ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
+      </div>
+      <label class="f">Оплатить до (необязательно)<input class="i" type="date" name="dueDate" value="${v("dueDate")}"></label>
+      <label class="f">Назначение платежа / комментарий<textarea class="i" name="purpose" placeholder="За что платим, номер договора, контейнера, рейса…">${v("purpose")}</textarea></label>
+    </div>
+    <div class="stack">
+      <div class="card pad stack">
+        <h2>2. Кто согласует</h2>
+        <p class="small muted">Отметьте всех, чьё согласование нужно. Они увидят счёт у себя и поставят отметку. Порядок не важен.</p>
+        <div class="chips" id="chips"></div>
+        ${apprs.length ? `<div class="picker"><input class="i search" id="ps" placeholder="Найти по фамилии или должности"><div class="list" id="plist">
+          ${apprs.map((a) => `<label data-s="${esc((a.name + " " + a.position).toLowerCase())}"><input type="checkbox" value="${esc(a.login)}" ${chosen.has(a.login) ? "checked" : ""}><span><b>${esc(a.name)}</b>${a.position ? `<div class="small muted">${esc(a.position)}</div>` : ""}</span></label>`).join("")}
+        </div></div>` : `<div class="err">Пока никого нельзя выбрать согласующим. Попросите администратора отметить сотрудников как «Согласующий».</div>`}
+      </div>
+      ${r ? `<div class="card pad stack"><label class="f">Что исправили (увидят согласующие)<textarea class="i" name="note" placeholder="Например: исправил сумму, приложил новый счёт"></textarea></label></div>` : ""}
+      <div class="card pad stack">
+        <div class="err" id="ferr" hidden></div>
+        <button class="btn primary lg" type="submit" id="sendbtn">${r ? "Отправить заново" : "Отправить на согласование"}</button>
+      </div>
+    </div>
+  </form>`;
+
+  const drawFiles = () => {
+    $("#flist").innerHTML = files.map((f, i) => `<div class="file">
+      <span class="ic">${f.thumb ? `<img src="${f.thumb}" alt="">` : (f.type === "application/pdf" || /\.pdf$/i.test(f.name) ? "PDF" : "IMG")}</span>
+      <span class="nm">${esc(f.name)}<div class="st">${kb(f.size)} · ${f.status === "up" ? "загружается…" : f.status === "err" ? `<span style="color:var(--red)">${esc(f.err)}</span>` : f.keep ? "уже в заявке" : "готово"}</div></span>
+      ${f.status === "up" ? '<span class="spin"></span>' : `<button type="button" class="btn ghost sm" data-rm="${i}" title="Убрать">✕</button>`}
+    </div>`).join("");
+    $$("[data-rm]").forEach((b) => (b.onclick = () => { files.splice(+b.dataset.rm, 1); drawFiles(); }));
+  };
+  const addFiles = async (list) => {
+    for (const raw of list) {
+      const item = { name: raw.name, size: raw.size, type: raw.type, status: "up" };
+      files.push(item); drawFiles();
+      try {
+        const f = await prepareFile(raw);
+        item.name = f.name; item.size = f.size; item.type = f.type;
+        if (f.type.startsWith("image/")) item.thumb = URL.createObjectURL(f);
+        const total = files.filter((x) => x.status !== "err").reduce((s, x) => s + (x.size || 0), 0);
+        if (total > MAX_TOTAL) throw new Error("Вместе больше 4 МБ. Уберите лишние файлы.");
+        const up = await uploadFile(f);
+        item.id = up.id; item.status = "done";
+      } catch (e) { item.status = "err"; item.err = e.message; }
+      drawFiles();
+    }
+  };
+  $("#fi").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+  $("#fc").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+  const drop = $("#drop");
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles([...e.dataTransfer.files]); };
+  drawFiles();
+
+  const drawChips = () => {
+    const sel = $$("#plist input:checked").map((i) => apprs.find((a) => a.login === i.value));
+    $("#chips").innerHTML = sel.length ? sel.map((a) => `<span class="chip">${esc(a.name)}<button type="button" data-un="${esc(a.login)}" aria-label="Убрать">×</button></span>`).join("") : '<span class="small faint">Никто не выбран</span>';
+    $$("[data-un]").forEach((b) => (b.onclick = () => { $(`#plist input[value="${CSS.escape(b.dataset.un)}"]`).checked = false; drawChips(); }));
+  };
+  if ($("#plist")) {
+    $("#plist").onchange = drawChips;
+    $("#ps").oninput = (e) => { const q = e.target.value.toLowerCase(); $$("#plist label").forEach((l) => (l.hidden = !l.dataset.s.includes(q))); };
+    drawChips();
+  }
+
+  $("#rf").onsubmit = (e) => {
+    e.preventDefault();
+    const err = $("#ferr"); err.hidden = true;
+    const fd = Object.fromEntries(new FormData(e.target));
+    const approvers = $$("#plist input:checked").map((i) => i.value);
+    try {
+      if (files.some((f) => f.status === "up")) throw new Error("Дождитесь загрузки файлов.");
+      const good = files.filter((f) => f.status === "done");
+      if (!good.length) throw new Error("Прикрепите скан или фото счёта.");
+      if (!fd.client.trim()) throw new Error("Укажите клиента.");
+      if (!fd.agent.trim()) throw new Error("Укажите агента.");
+      if (!(parseFloat(String(fd.amount).replace(/\s/g, "").replace(",", ".")) > 0)) throw new Error("Укажите сумму.");
+      if (!approvers.length) throw new Error("Выберите, кто согласует.");
+      const body = { ...fd, approvers };
+      if (r) { body.keepFiles = good.filter((f) => f.keep).map((f) => f.id); body.files = good.filter((f) => !f.keep).map((f) => f.id); }
+      else body.files = good.map((f) => f.id);
+      busy($("#sendbtn"), async () => {
+        try {
+          const d = await api("POST", r ? "req/" + r.id + "/resubmit" : "req", body);
+          cache.requests = null;
+          toast(r ? "Отправлено заново" : "Заявка " + no(d.request.no) + " отправлена на согласование");
+          location.hash = "#/req/" + d.request.id;
+        } catch (ex) { showErr(err, ex); }
+      });
+    } catch (ex) { showErr(err, ex); }
+  };
+}
+
+// ---------- detail ----------
+const H_ICON = { created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
+const H_TEXT = { created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку" };
+let docUrl = null;
+let pdfjs = null;
+// Показываем PDF своими силами (pdf.js): так скан со штампами виден и на Android, и на iPhone.
+async function showPdf(blob, el, seq) {
+  try {
+    if (!pdfjs) {
+      pdfjs = await import("/vendor/pdfjs/pdf.min.mjs");
+      pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.mjs";
+    }
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), standardFontDataUrl: "/vendor/pdfjs/standard_fonts/" }).promise;
+    if (seq !== renderSeq) return;
+    el.innerHTML = "";
+    const width = Math.max(260, el.clientWidth - 24);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      if (seq !== renderSeq) return;
+      const base = page.getViewport({ scale: 1 });
+      const scale = (width / base.width) * dpr;
+      const vp = page.getViewport({ scale });
+      const c = document.createElement("canvas");
+      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      c.style.width = width + "px";
+      c.title = "Открыть в полном размере";
+      c.onclick = () => docUrl && window.open(docUrl, "_blank");
+      el.appendChild(c);
+      await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+    }
+  } catch (e) {
+    console.warn(e);
+    el.innerHTML = `<iframe src="${docUrl}" title="Счёт со штампами"></iframe>`;
+  }
+}
+
+async function viewDetail(view, id, seq) {
+  const { request: r } = await api("GET", "req/" + id);
+  if (seq !== renderSeq) return;
+  const mine = r.approvers.find((a) => a.login === me.login);
+  const canDecide = r.status === "pending" && mine && mine.status === "pending";
+  const canPay = (me.accountant || me.admin) && r.status === "approved";
+  const isAuthor = r.author === me.login;
+  const canEdit = (isAuthor || me.admin) && ["pending", "rejected", "cancelled"].includes(r.status);
+  const canCancel = (isAuthor || me.admin) && ["pending", "rejected", "approved"].includes(r.status);
+  const done = r.approvers.filter((a) => a.status === "approved").length;
+  const fname = "Счёт_" + String(r.no).padStart(4, "0") + ".pdf";
+
+  view.innerHTML = `
+  <div class="row no-print" style="margin-bottom:10px"><a class="back" href="javascript:history.length>1?history.back():location.hash='#/'">← Назад</a></div>
+  <div class="detail">
+    <div class="card viewer">
+      <div class="vh">
+        <b style="flex:1">Документ со штампами</b>
+        <button class="btn sm" id="open">↗ Открыть</button>
+        <button class="btn sm" id="dl">⬇ Скачать PDF</button>
+      </div>
+      <div class="pdfv" id="pdf"><div class="pv-msg"><span class="spin" style="color:#fff"></span><div class="small" style="margin-top:8px">Готовим документ со штампами…</div></div></div>
+    </div>
+    <div class="stack">
+      <div class="card pad stack">
+        <div class="row" style="justify-content:space-between"><span class="muted">${no(r.no)} · ${dt(r.created)}</span>${pill(r.status)}</div>
+        <div><div class="amount-big mono">${money(r.amount, r.currency)}</div><div class="row" style="margin-top:6px">${urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
+        <dl class="kv">
+          <dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
+          <dt>Агент</dt><dd><b>${esc(r.agent)}</b></dd>
+          ${r.purpose ? `<dt>Назначение</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>` : ""}
+          <dt>Инициатор</dt><dd>${esc(r.authorName)}${r.authorPosition ? `<div class="small muted">${esc(r.authorPosition)}</div>` : ""}</dd>
+          <dt>Файлы</dt><dd class="linklist">${r.files.map((f) => `<button data-f="${esc(f.id)}" data-n="${esc(f.name)}">${esc(f.name)}</button>`).join("")}</dd>
+        </dl>
+      </div>
+
+      ${canDecide ? `<div class="card pad stack action" id="act">
+        <h2>Ваше решение</h2>
+        <p class="small muted">При согласовании на документе появится штамп с вашим ФИО, датой и временем.</p>
+        <textarea class="i" id="dc" placeholder="Комментарий (необязательно при согласовании, обязательно при отклонении)"></textarea>
+        <div class="err" hidden></div>
+        <div class="row"><button class="btn ok lg" id="ap" style="flex:1">✓ Согласовать</button><button class="btn no lg" id="rj">✕ Отклонить</button></div>
+      </div>` : ""}
+
+      ${canPay ? `<div class="card pad stack action pay" id="payc">
+        <h2>Оплата</h2>
+        <p class="small muted">Все согласовали. После оплаты прикрепите платёжное поручение.</p>
+        <div class="drop" id="pdrop" style="padding:12px">
+          <label class="btn dark sm">📎 Прикрепить платёжку<input type="file" id="pfi" accept="application/pdf,image/*" multiple hidden></label>
+          <div class="files" id="pflist"></div>
+        </div>
+        <textarea class="i" id="pc" placeholder="Комментарий: номер п/п, дата, примечание"></textarea>
+        <div class="err" hidden></div>
+        <button class="btn ok lg" id="paybtn">💳 Отметить «Оплачено»</button>
+      </div>` : ""}
+
+      ${r.status === "rejected" && isAuthor ? `<div class="card pad stack action"><b>Счёт отклонён.</b><p class="small">Посмотрите причину ниже, исправьте и отправьте заново.</p><a class="btn primary" href="#/edit/${esc(r.id)}">Исправить и отправить заново</a></div>` : ""}
+
+      <div class="card pad">
+        <div class="row" style="justify-content:space-between;margin-bottom:4px"><h2>Согласование</h2><span class="small muted">${done} из ${r.approvers.length}${r.round > 1 ? " · попытка " + r.round : ""}</span></div>
+        <div class="appr">${r.approvers.map((a) => `<div class="ap ${a.status}">
+          <span class="mk">${a.status === "approved" ? "✓" : a.status === "rejected" ? "✕" : "…"}</span>
+          <div style="flex:1;min-width:0">
+            <div class="row" style="justify-content:space-between;gap:4px"><b>${esc(a.name)}</b><span class="small ${a.status === "pending" ? "faint" : ""}" style="color:${a.status === "approved" ? "var(--green)" : a.status === "rejected" ? "var(--red)" : ""}">${a.status === "approved" ? "Согласовано " + dt(a.at) : a.status === "rejected" ? "Отклонено " + dt(a.at) : "Ждём решения"}</span></div>
+            ${a.position ? `<div class="small muted">${esc(a.position)}</div>` : ""}
+            ${a.comment ? `<div class="cm">${esc(a.comment)}</div>` : ""}
+          </div></div>`).join("")}
+        </div>
+      </div>
+
+      ${r.payment ? `<div class="card pad stack" style="border-color:#9fd6b5">
+        <h2 style="color:var(--green)">💳 Оплачено</h2>
+        <div><b>${esc(r.payment.name)}</b> · ${dt(r.payment.at)}</div>
+        ${r.payment.comment ? `<div class="cm" style="background:var(--green-bg);border-radius:10px;padding:8px 10px;white-space:pre-wrap">${esc(r.payment.comment)}</div>` : ""}
+        <div class="linklist"><span class="small muted">Платёжное поручение:</span>${r.payment.files.map((f) => `<button data-f="${esc(f.id)}" data-n="${esc(f.name)}">📎 ${esc(f.name)}</button>`).join("")}</div>
+      </div>` : ""}
+
+      <div class="card pad stack">
+        <h2>История и комментарии</h2>
+        <div class="hist">${(r.history || []).map((h) => `<div class="h"><span class="ic">${H_ICON[h.action] || "•"}</span><div style="flex:1;min-width:0">
+          <div class="small"><b>${esc(h.name)}</b> ${H_TEXT[h.action] ?? ""} <span class="faint">${dt(h.at)}</span></div>
+          ${h.text ? `<div class="tx">${esc(h.text)}</div>` : ""}</div></div>`).join("")}</div>
+        <div class="row" style="align-items:flex-end"><textarea class="i" id="cm" placeholder="Написать комментарий или вопрос по счёту" style="min-height:44px;flex:1"></textarea><button class="btn" id="cmb">Отправить</button></div>
+      </div>
+
+      ${canEdit || canCancel || me.admin ? `<div class="row no-print">
+        ${canEdit && r.status !== "rejected" ? `<a class="btn" href="#/edit/${esc(r.id)}">✎ Изменить и отправить заново</a>` : ""}
+        ${canEdit && r.status === "rejected" && !isAuthor ? `<a class="btn" href="#/edit/${esc(r.id)}">✎ Исправить</a>` : ""}
+        ${canCancel ? `<button class="btn" id="cancel">Отозвать заявку</button>` : ""}
+        ${me.admin ? `<button class="btn no" id="del">Удалить</button>` : ""}
+      </div>` : ""}
+    </div>
+  </div>`;
+
+  // документ со штампами
+  if (docUrl) { URL.revokeObjectURL(docUrl); docUrl = null; }
+  fetchBlob("req/" + r.id + "/doc").then(async (b) => {
+    if (seq !== renderSeq) return;
+    docUrl = URL.createObjectURL(b);
+    await showPdf(b, $("#pdf"), seq);
+  }).catch((e) => { const f = $("#pdf"); if (f) f.innerHTML = `<div class="pv-msg">${esc(e.message)}</div>`; });
+  $("#open").onclick = () => docUrl ? window.open(docUrl, "_blank") : openBlob("req/" + r.id + "/doc");
+  $("#dl").onclick = (e) => busy(e.currentTarget, () => download("req/" + r.id + "/doc", fname).catch((x) => toast(x.message)));
+  $$("[data-f]").forEach((b) => (b.onclick = () => openBlob("req/" + r.id + "/file/" + b.dataset.f)));
+
+  const reload = (msg) => { if (msg) toast(msg); cache.requests = null; router(); };
+  if (canDecide) {
+    const err = $("#act .err");
+    const go = (decision, btn) => busy(btn, async () => {
+      err.hidden = true;
+      const comment = $("#dc").value.trim();
+      if (decision === "reject" && !comment) { showErr(err, new Error("Напишите причину отклонения.")); $("#dc").focus(); return; }
+      try { await api("POST", "req/" + r.id + "/decide", { decision, comment }); reload(decision === "approve" ? "Согласовано ✓" : "Отклонено"); }
+      catch (e) { showErr(err, e); }
+    });
+    $("#ap").onclick = (e) => go("approve", e.currentTarget);
+    $("#rj").onclick = (e) => go("reject", e.currentTarget);
+  }
+  if (canPay) {
+    const pf = [];
+    const err = $("#payc .err");
+    const draw = () => {
+      $("#pflist").innerHTML = pf.map((f, i) => `<div class="file"><span class="ic">${f.type === "application/pdf" ? "PDF" : "IMG"}</span><span class="nm">${esc(f.name)}<div class="st">${f.status === "up" ? "загружается…" : f.status === "err" ? `<span style="color:var(--red)">${esc(f.err)}</span>` : kb(f.size)}</div></span>${f.status === "up" ? '<span class="spin"></span>' : `<button class="btn ghost sm" data-prm="${i}">✕</button>`}</div>`).join("");
+      $$("[data-prm]").forEach((b) => (b.onclick = () => { pf.splice(+b.dataset.prm, 1); draw(); }));
+    };
+    $("#pfi").onchange = async (e) => {
+      const list = [...e.target.files]; e.target.value = "";
+      for (const raw of list) {
+        const it = { name: raw.name, size: raw.size, type: raw.type, status: "up" }; pf.push(it); draw();
+        try { const f = await prepareFile(raw); Object.assign(it, { name: f.name, size: f.size, type: f.type }); it.id = (await uploadFile(f)).id; it.status = "done"; }
+        catch (x) { it.status = "err"; it.err = x.message; }
+        draw();
+      }
+    };
+    $("#paybtn").onclick = (e) => busy(e.currentTarget, async () => {
+      err.hidden = true;
+      try {
+        if (pf.some((f) => f.status === "up")) throw new Error("Дождитесь загрузки файла.");
+        const ids = pf.filter((f) => f.status === "done").map((f) => f.id);
+        if (!ids.length) throw new Error("Прикрепите платёжное поручение.");
+        await api("POST", "req/" + r.id + "/pay", { files: ids, comment: $("#pc").value.trim() });
+        reload("Отмечено: оплачено 💳");
+      } catch (x) { showErr(err, x); }
+    });
+  }
+  $("#cmb").onclick = (e) => busy(e.currentTarget, async () => {
+    const text = $("#cm").value.trim();
+    if (!text) return;
+    try { await api("POST", "req/" + r.id + "/comment", { text }); reload("Комментарий добавлен"); } catch (x) { toast(x.message); }
+  });
+  if ($("#cancel")) $("#cancel").onclick = async () => {
+    const reason = await ask("Отозвать заявку?", "Согласование остановится. Позже её можно исправить и отправить заново.", "Причина (необязательно)", "Отозвать");
+    if (reason === null) return;
+    try { await api("POST", "req/" + r.id + "/cancel", { comment: reason }); reload("Заявка отозвана"); } catch (x) { toast(x.message); }
+  };
+  if ($("#del")) $("#del").onclick = async () => {
+    const ok = await ask("Удалить заявку " + no(r.no) + "?", "Заявка и все файлы удалятся без возможности восстановления.", null, "Удалить навсегда");
+    if (ok === null) return;
+    try { await api("POST", "req/" + r.id + "/delete", {}); cache.requests = null; toast("Удалено"); location.hash = "#/"; } catch (x) { toast(x.message); }
+  };
+}
+
+// ---------- modal helpers ----------
+function modal(html) {
+  const root = $("#modal-root");
+  root.innerHTML = `<div class="modal"><div class="card pad stack">${html}</div></div>`;
+  const close = () => (root.innerHTML = "");
+  $(".modal", root).onclick = (e) => { if (e.target.classList.contains("modal")) close(); };
+  return { root: $(".card", root), close };
+}
+function ask(title, text, field, okText) {
+  return new Promise((resolve) => {
+    const m = modal(`<h2>${esc(title)}</h2>${text ? `<p class="muted">${esc(text)}</p>` : ""}${field ? `<textarea class="i" id="askf" placeholder="${esc(field)}"></textarea>` : ""}
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="askc">Отмена</button><button class="btn no" id="asko">${esc(okText)}</button></div>`);
+    $("#askc").onclick = () => { m.close(); resolve(null); };
+    $("#asko").onclick = () => { const v = field ? $("#askf").value.trim() : ""; m.close(); resolve(v); };
+  });
+}
+function changePassword() {
+  const m = modal(`<h2>Сменить пароль</h2>
+    <label class="f">Текущий пароль<input class="i" type="password" id="po" autocomplete="current-password"></label>
+    <label class="f">Новый пароль (от 6 символов)<input class="i" type="password" id="pn" autocomplete="new-password"></label>
+    <div class="err" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="pcx">Отмена</button><button class="btn primary" id="pok">Сохранить</button></div>`);
+  $("#pcx").onclick = m.close;
+  $("#pok").onclick = (e) => busy(e.currentTarget, async () => {
+    try {
+      const d = await api("POST", "password", { old: $("#po").value, password: $("#pn").value });
+      token = d.token; localStorage.setItem(TOKEN_KEY, token); m.close(); toast("Пароль изменён. На других устройствах нужно войти заново.");
+    } catch (x) { showErr($(".err", m.root), x); }
+  });
+}
+
+// ---------- users (admin) ----------
+const genPw = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let s = ""; const r = crypto.getRandomValues(new Uint32Array(8)); for (const x of r) s += a[x % a.length]; return s; };
+function rolesHtml(u) {
+  return `<span class="roles">${u.admin ? '<span class="role a">Админ</span>' : ""}${u.approver ? '<span class="role p">Согласующий</span>' : ""}${u.accountant ? '<span class="role b">Бухгалтерия</span>' : ""}${!u.admin && !u.approver && !u.accountant ? '<span class="role">Менеджер / логист</span>' : ""}${u.blocked ? '<span class="role x">Доступ закрыт</span>' : ""}</span>`;
+}
+async function viewUsers(view) {
+  const { users } = await api("GET", "admin/users");
+  view.innerHTML = `
+  <div class="head"><div class="stack" style="gap:2px;flex:1"><h1>Сотрудники</h1><p class="muted small">Выдайте каждому логин и пароль. Создавать заявки могут все; согласующих и бухгалтерию отметьте галочками.</p></div>
+  <button class="btn primary" id="addu">＋ Добавить сотрудника</button></div>
+  <div class="card">
+    <div class="tbl"><table class="t"><thead><tr><th>ФИО</th><th>Логин</th><th>Роли</th><th></th></tr></thead><tbody>
+    ${users.map((u) => `<tr data-u="${esc(u.login)}" style="${u.blocked ? "opacity:.6" : ""}"><td><b>${esc(u.name)}</b><div class="small muted">${esc(u.position)}</div></td><td class="mono">${esc(u.login)}</td><td>${rolesHtml(u)}</td><td style="text-align:right"><button class="btn sm">Изменить</button></td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="cards">${users.map((u) => `<a class="rc" href="javascript:void 0" data-u="${esc(u.login)}" style="${u.blocked ? "opacity:.6" : ""}"><div class="l1"><b>${esc(u.name)}</b><span class="mono small muted">${esc(u.login)}</span></div><div class="small muted">${esc(u.position)}</div><div class="l2">${rolesHtml(u)}</div></a>`).join("")}</div>
+  </div>`;
+  $("#addu").onclick = () => userForm(null);
+  $$("[data-u]").forEach((el) => (el.onclick = () => userForm(users.find((u) => u.login === el.dataset.u))));
+}
+function userForm(u) {
+  const isNew = !u;
+  const m = modal(`<h2>${isNew ? "Новый сотрудник" : esc(u.name)}</h2>
+    <label class="f">ФИО<input class="i" id="un" value="${esc(u?.name || "")}" placeholder="Фамилия Имя Отчество"></label>
+    <label class="f">Должность<input class="i" id="upos" value="${esc(u?.position || "")}" placeholder="Менеджер, логист, руководитель…"></label>
+    ${isNew ? `<label class="f">Логин (латиницей)<input class="i mono" id="ul" autocapitalize="none" spellcheck="false" placeholder="например, a.ivanov"></label>` : `<div class="small muted">Логин: <b class="mono">${esc(u.login)}</b></div>`}
+    <label class="f">${isNew ? "Пароль" : "Новый пароль (оставьте пустым, чтобы не менять)"}<div class="row" style="flex-wrap:nowrap"><input class="i mono" id="upw" value="${isNew ? genPw() : ""}" autocomplete="off"><button type="button" class="btn sm" id="gen" title="Придумать">🎲</button></div></label>
+    <div class="stack" style="gap:10px">
+      <label class="check"><input type="checkbox" id="rap" ${u?.approver ? "checked" : ""}><span><b>Согласующий</b><div class="small muted">Его можно выбрать, чтобы согласовать счёт</div></span></label>
+      <label class="check"><input type="checkbox" id="rac" ${u?.accountant ? "checked" : ""}><span><b>Бухгалтерия</b><div class="small muted">Видит все счета, отмечает оплату и прикрепляет платёжку</div></span></label>
+      <label class="check"><input type="checkbox" id="rad" ${u?.admin ? "checked" : ""}><span><b>Администратор</b><div class="small muted">Выдаёт логины и пароли, видит всё</div></span></label>
+      ${isNew ? "" : `<label class="check"><input type="checkbox" id="rbl" ${u?.blocked ? "checked" : ""}><span><b style="color:var(--red)">Закрыть доступ</b><div class="small muted">Сотрудник не сможет войти (например, уволился). История сохранится.</div></span></label>`}
+    </div>
+    <div class="err" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="ucx">Отмена</button><button class="btn primary" id="uok">${isNew ? "Создать" : "Сохранить"}</button></div>`);
+  $("#gen").onclick = () => ($("#upw").value = genPw());
+  $("#ucx").onclick = m.close;
+  $("#uok").onclick = (e) => busy(e.currentTarget, async () => {
+    const body = { name: $("#un").value, position: $("#upos").value, approver: $("#rap").checked, accountant: $("#rac").checked, admin: $("#rad").checked };
+    const pw = $("#upw").value.trim();
+    try {
+      if (isNew) {
+        body.login = $("#ul").value.trim().toLowerCase(); body.password = pw;
+        await api("POST", "admin/users", body);
+      } else {
+        body.login = u.login; body.blocked = $("#rbl").checked;
+        if (pw) body.password = pw;
+        await api("POST", "admin/update", body);
+      }
+      cache.approvers = null;
+      if (isNew || pw) {
+        const login = isNew ? body.login : u.login;
+        const text = `Сайт согласования счетов: ${location.origin}\nЛогин: ${login}\nПароль: ${pw}`;
+        const m2 = modal(`<h2>${isNew ? "Сотрудник добавлен" : "Пароль изменён"}</h2><p class="muted small">Отправьте эти данные сотруднику. Пароль больше нигде не покажется.</p><div class="cred">${esc(text)}</div>
+          <div class="row" style="justify-content:flex-end"><button class="btn" id="cpy">📋 Скопировать</button><button class="btn primary" id="cok">Готово</button></div>`);
+        $("#cpy").onclick = () => navigator.clipboard?.writeText(text).then(() => toast("Скопировано"), () => toast("Выделите текст и скопируйте вручную"));
+        $("#cok").onclick = () => { m2.close(); router(); };
+      } else { m.close(); toast("Сохранено"); router(); }
+    } catch (x) { showErr($(".err", m.root), x); }
+  });
+}
+
+// ---------- start ----------
+async function start() {
+  try { me = (await api("GET", "me")).user; }
+  catch { return; }
+  if (!location.hash || location.hash === "#") location.replace("#/");
+  router();
+}
+window.addEventListener("hashchange", router);
+// Фоновое обновление счётчиков, когда вкладка открыта
+setInterval(async () => {
+  if (!me || document.hidden) return;
+  const route = location.hash.slice(2).split("/")[0];
+  if (["new", "edit", "req", "users"].includes(route)) return;
+  if ($(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
+  try { const before = JSON.stringify(cache.requests); await loadRequests(true); if (JSON.stringify(cache.requests) !== before) router(); } catch {}
+}, 60000);
+if (token) start(); else renderAuth();
+</script>
+</body>
+</html>

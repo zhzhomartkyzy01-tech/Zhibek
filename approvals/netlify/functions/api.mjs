@@ -1,0 +1,482 @@
+// Сервер «Согласование счетов на оплату». Хранилище: Netlify Blobs, store "approvals".
+//
+// Записи:  users/<login>   — сотрудник: ФИО, должность, хеш пароля, роли
+//          req/<id>        — заявка (счёт): поля, файлы, согласующие, история, оплата
+//          files/<id>      — файл (скан счёта или платёжка), метаданные: имя, тип, владелец
+//          meta/counter    — сквозной номер заявок
+//
+// Роли: admin (раздаёт логины и пароли), approver (можно выбрать согласующим),
+//       accountant (бухгалтерия: видит все заявки и отмечает оплату). Создавать заявки может каждый.
+import { getStore } from "@netlify/blobs";
+import crypto from "node:crypto";
+import { buildStamped, checkPdf } from "../../lib/pdf.mjs";
+
+const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
+const ID_RE = /^[a-z0-9]{10,40}$/;
+const TOKEN_DAYS = 30;
+const MAX_FAILS = 10, LOCK_MS = 15 * 60 * 1000;
+const MAX_FILE = 4 * 1024 * 1024;      // лимит Netlify Functions ~6 МБ на запрос и ответ
+const MAX_TOTAL = 4 * 1024 * 1024;
+const MAX_FILES = 10;
+const CURRENCIES = ["KZT", "USD", "EUR", "RUB", "CNY"];
+const URGENCIES = ["normal", "urgent", "asap"];
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+const fail = (status, error, message) => json({ error, message }, status);
+const norm = (l) => String(l ?? "").trim().toLowerCase();
+const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").trim().slice(0, max);
+const newId = () => Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
+
+const hashPw = (pw, salt = crypto.randomBytes(16).toString("hex")) => ({
+  salt,
+  hash: crypto.scryptSync(String(pw), salt, 64).toString("hex"),
+});
+const checkPw = (pw, u) => {
+  const h = crypto.scryptSync(String(pw ?? ""), u.salt, 64);
+  return crypto.timingSafeEqual(h, Buffer.from(u.hash, "hex"));
+};
+const DUMMY = hashPw("dummy-password");
+
+class HttpError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+const bad = (msg) => { throw new HttpError(400, "invalid", msg); };
+
+async function secretOf(st) {
+  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+  let s = await st.get("meta/secret");
+  if (!s) {
+    s = crypto.randomBytes(32).toString("hex");
+    await st.set("meta/secret", s, { onlyIfNew: true });
+    s = await st.get("meta/secret");
+  }
+  return s;
+}
+async function sign(st, u) {
+  const p = Buffer.from(JSON.stringify({ l: u.login, v: u.v || 0, e: Date.now() + TOKEN_DAYS * 864e5 })).toString("base64url");
+  const sig = crypto.createHmac("sha256", await secretOf(st)).update(p).digest("base64url");
+  return p + "." + sig;
+}
+async function verify(st, req) {
+  const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const [p, sig] = t.split(".");
+  if (!p || !sig) return null;
+  const good = crypto.createHmac("sha256", await secretOf(st)).update(p).digest("base64url");
+  if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
+  let d;
+  try { d = JSON.parse(Buffer.from(p, "base64url").toString()); } catch { return null; }
+  if (!d || d.e < Date.now()) return null;
+  const u = await st.get("users/" + d.l, { type: "json" });
+  if (!u || u.blocked || (u.v || 0) !== d.v) return null;
+  return u;
+}
+
+// Безопасное изменение записи: если двое нажали одновременно, второй перечитает и применит заново.
+async function mutate(st, key, fn) {
+  for (let i = 0; i < 8; i++) {
+    const cur = await st.getWithMetadata(key, { type: "json" });
+    if (!cur) throw new HttpError(404, "not_found", "Заявка не найдена.");
+    const data = cur.data;
+    const res = await fn(data);
+    if (res === false) return data;
+    const w = await st.setJSON(key, data, { onlyIfMatch: cur.etag });
+    if (w?.modified !== false) return data;
+    await new Promise((r) => setTimeout(r, 40 + Math.random() * 120));
+  }
+  throw new HttpError(409, "busy", "Заявку одновременно меняют другие. Попробуйте ещё раз.");
+}
+async function nextNo(st) {
+  for (let i = 0; i < 20; i++) {
+    const cur = await st.getWithMetadata("meta/counter", { type: "json" });
+    const n = (cur?.data?.n || 0) + 1;
+    const w = cur
+      ? await st.setJSON("meta/counter", { n }, { onlyIfMatch: cur.etag })
+      : await st.setJSON("meta/counter", { n }, { onlyIfNew: true });
+    if (w?.modified !== false) return n;
+    await new Promise((r) => setTimeout(r, 30 + Math.random() * 100));
+  }
+  throw new HttpError(409, "busy", "Попробуйте ещё раз.");
+}
+
+async function allUsers(st) {
+  const { blobs } = await st.list({ prefix: "users/" });
+  const out = await Promise.all(blobs.map((b) => st.get(b.key, { type: "json" })));
+  return out.filter(Boolean);
+}
+const publicUser = (u) => ({
+  login: u.login, name: u.name, position: u.position || "",
+  admin: !!u.admin, approver: !!u.approver, accountant: !!u.accountant, blocked: !!u.blocked, created: u.created,
+});
+function validLogin(login) { if (!LOGIN_RE.test(login)) bad("Логин: 3–32 латинские буквы, цифры, точка, дефис или подчёркивание."); }
+function validPw(pw) {
+  if (String(pw ?? "").length < 6) bad("Пароль должен быть не короче 6 символов.");
+  if (String(pw).length > 200) bad("Слишком длинный пароль.");
+}
+
+async function readAllReqs(st) {
+  const { blobs } = await st.list({ prefix: "req/" });
+  const out = [];
+  for (let i = 0; i < blobs.length; i += 40) {
+    const part = await Promise.all(blobs.slice(i, i + 40).map((b) => st.get(b.key, { type: "json" })));
+    out.push(...part.filter(Boolean));
+  }
+  return out;
+}
+const canSee = (u, r) => u.admin || u.accountant || r.author === u.login || (r.approvers || []).some((a) => a.login === u.login);
+const summary = (r) => ({
+  id: r.id, no: r.no, client: r.client, agent: r.agent, amount: r.amount, currency: r.currency,
+  urgency: r.urgency, dueDate: r.dueDate, status: r.status, author: r.author, authorName: r.authorName,
+  created: r.created, updated: r.updated,
+  approvers: r.approvers.map((a) => ({ login: a.login, name: a.name, status: a.status })),
+  paidAt: r.payment?.at || null,
+});
+
+function sniff(buf) {
+  if (buf.length > 4 && buf.subarray(0, 4).toString("latin1") === "%PDF") return "application/pdf";
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  return null;
+}
+async function takeFiles(st, me, ids) {
+  if (!Array.isArray(ids) || !ids.length) bad("Прикрепите скан или фото счёта.");
+  if (ids.length > MAX_FILES) bad("Не больше " + MAX_FILES + " файлов.");
+  const out = [];
+  let total = 0;
+  for (const id of ids) {
+    if (!ID_RE.test(String(id))) bad("Неверный файл.");
+    const m = await st.getMetadata("files/" + id);
+    if (!m || m.metadata.owner !== me.login) bad("Файл не найден. Прикрепите его ещё раз.");
+    total += m.metadata.size || 0;
+    out.push({ id, name: m.metadata.name, type: m.metadata.type, size: m.metadata.size });
+  }
+  if (total > MAX_TOTAL) bad("Все файлы вместе должны быть не больше 4 МБ.");
+  return out;
+}
+async function loadFiles(st, list) {
+  const out = [];
+  for (const f of list) {
+    const b = await st.get("files/" + f.id, { type: "arrayBuffer" });
+    if (b) out.push({ ...f, bytes: new Uint8Array(b) });
+  }
+  return out;
+}
+function readFields(b) {
+  const client = clean(b.client, 200), agent = clean(b.agent, 200), purpose = clean(b.purpose, 2000);
+  if (!client) bad("Укажите клиента.");
+  if (!agent) bad("Укажите агента.");
+  const amount = Math.round(Number(String(b.amount ?? "").replace(/\s/g, "").replace(",", ".")) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e13) bad("Укажите сумму больше нуля.");
+  const currency = CURRENCIES.includes(b.currency) ? b.currency : "KZT";
+  const urgency = URGENCIES.includes(b.urgency) ? b.urgency : "normal";
+  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || "")) ? b.dueDate : "";
+  return { client, agent, amount, currency, urgency, dueDate, purpose };
+}
+async function readApprovers(st, me, logins) {
+  if (!Array.isArray(logins) || !logins.length) bad("Выберите, кто согласует.");
+  const uniq = [...new Set(logins.map(norm))].slice(0, 20);
+  const out = [];
+  for (const l of uniq) {
+    if (l === me.login) bad("Себя согласующим выбрать нельзя.");
+    const u = LOGIN_RE.test(l) ? await st.get("users/" + l, { type: "json" }) : null;
+    if (!u || u.blocked || !u.approver) bad("Сотрудник «" + l + "» не может согласовывать.");
+    out.push({ login: u.login, name: u.name, position: u.position || "", status: "pending", at: null, comment: "" });
+  }
+  return out;
+}
+const log = (r, me, action, text = "") => {
+  r.history = r.history || [];
+  r.history.push({ at: Date.now(), by: me.login, name: me.name, action, text });
+  r.updated = Date.now();
+};
+function recompute(r) {
+  if (r.status !== "pending") return;
+  if (r.approvers.some((a) => a.status === "rejected")) r.status = "rejected";
+  else if (r.approvers.every((a) => a.status === "approved")) r.status = "approved";
+}
+
+async function sendFile(st, f, inline) {
+  const b = await st.get("files/" + f.id, { type: "arrayBuffer" });
+  if (!b) throw new HttpError(404, "not_found", "Файл не найден.");
+  return new Response(b, {
+    headers: {
+      "content-type": f.type,
+      "content-disposition": (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(f.name),
+      "cache-control": "private, no-store",
+    },
+  });
+}
+
+export default async (req) => {
+  const st = getStore({ name: "approvals", consistency: "strong" });
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/^\/api\/?/, "").replace(/\/$/, "");
+  const parts = path.split("/");
+  const m = req.method;
+  const isUpload = path === "files" && m === "POST";
+  let body = {};
+  if (m !== "GET" && !isUpload) {
+    try { body = await req.json(); } catch { body = {}; }
+  }
+  try {
+    if (path === "status" && m === "GET") {
+      const { blobs } = await st.list({ prefix: "users/" });
+      return json({ hasUsers: blobs.length > 0 });
+    }
+
+    // Первый вход: создаётся администратор. Дальше логины выдаёт только он.
+    if (path === "setup" && m === "POST") {
+      const { blobs } = await st.list({ prefix: "users/" });
+      if (blobs.length) return fail(403, "closed", "Администратор уже создан. Войдите со своим логином.");
+      const login = norm(body.login);
+      validLogin(login); validPw(body.password);
+      const name = clean(body.name, 120);
+      if (!name) bad("Напишите ФИО.");
+      const u = { login, name, position: clean(body.position, 120), ...hashPw(body.password), admin: true, approver: true, accountant: false, v: 0, created: Date.now() };
+      const w = await st.setJSON("users/" + login, u, { onlyIfNew: true });
+      if (w?.modified === false) return fail(409, "taken", "Такой логин уже занят.");
+      return json({ token: await sign(st, u), user: publicUser(u) });
+    }
+
+    if (path === "login" && m === "POST") {
+      const login = norm(body.login);
+      const u = LOGIN_RE.test(login) ? await st.get("users/" + login, { type: "json" }) : null;
+      if (!u) { checkPw(body.password, DUMMY); return fail(401, "bad_credentials", "Неверный логин или пароль."); }
+      if (u.lockUntil && u.lockUntil > Date.now()) return fail(429, "locked", "Слишком много неудачных попыток. Попробуйте через 15 минут.");
+      if (!checkPw(body.password, u)) {
+        u.fails = (u.fails || 0) + 1;
+        if (u.fails >= MAX_FAILS) { u.lockUntil = Date.now() + LOCK_MS; u.fails = 0; }
+        await st.setJSON("users/" + login, u);
+        return fail(401, "bad_credentials", "Неверный логин или пароль.");
+      }
+      if (u.blocked) return fail(403, "blocked", "Доступ закрыт. Обратитесь к администратору.");
+      if (u.fails || u.lockUntil) { u.fails = 0; u.lockUntil = 0; await st.setJSON("users/" + login, u); }
+      return json({ token: await sign(st, u), user: publicUser(u) });
+    }
+
+    const me = await verify(st, req);
+    if (!me) return fail(401, "unauthorized", "Сеанс истёк. Войдите снова.");
+
+    if (path === "me" && m === "GET") return json({ user: publicUser(me) });
+
+    if (path === "password" && m === "POST") {
+      if (!checkPw(body.old, me)) return fail(403, "wrong_password", "Текущий пароль неверный.");
+      validPw(body.password);
+      Object.assign(me, hashPw(body.password));
+      me.v = (me.v || 0) + 1;
+      await st.setJSON("users/" + me.login, me);
+      return json({ token: await sign(st, me) });
+    }
+
+    // Список тех, кого можно поставить на согласование
+    if (path === "approvers" && m === "GET") {
+      const list = (await allUsers(st)).filter((u) => u.approver && !u.blocked && u.login !== me.login)
+        .map((u) => ({ login: u.login, name: u.name, position: u.position || "" }))
+        .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      return json({ approvers: list });
+    }
+
+    // Загрузка файла: тело запроса — сами байты, имя в ?name=
+    if (isUpload) {
+      const buf = Buffer.from(await req.arrayBuffer());
+      if (!buf.length) bad("Пустой файл.");
+      if (buf.length > MAX_FILE) bad("Файл больше 4 МБ. Сожмите PDF или сфотографируйте заново.");
+      const type = sniff(buf);
+      if (!type) bad("Подходят только PDF, JPG и PNG.");
+      if (type === "application/pdf") {
+        try { await checkPdf(buf); } catch { bad("PDF не открывается (повреждён или защищён паролем). Сохраните его заново или прикрепите фото."); }
+      }
+      let name = clean(url.searchParams.get("name"), 120).replace(/[\\/:*?"<>|]+/g, "_") || "file";
+      const id = newId();
+      await st.set("files/" + id, buf, { metadata: { name, type, size: buf.length, owner: me.login, created: Date.now() } });
+      return json({ id, name, type, size: buf.length });
+    }
+
+    if (path === "req" && m === "GET") {
+      const list = (await readAllReqs(st)).filter((r) => canSee(me, r)).map(summary);
+      list.sort((a, b) => b.created - a.created);
+      return json({ requests: list });
+    }
+
+    if (path === "req" && m === "POST") {
+      const f = readFields(body);
+      const approvers = await readApprovers(st, me, body.approvers);
+      const files = await takeFiles(st, me, body.files);
+      const r = {
+        id: newId(), no: await nextNo(st), ...f, files, approvers,
+        author: me.login, authorName: me.name, authorPosition: me.position || "",
+        status: "pending", round: 1, payment: null, history: [], created: Date.now(),
+      };
+      log(r, me, "created", "Отправлено на согласование: " + approvers.map((a) => a.name).join(", "));
+      await st.setJSON("req/" + r.id, r, { onlyIfNew: true });
+      return json({ request: r });
+    }
+
+    if (parts[0] === "req" && parts[1]) {
+      const id = parts[1];
+      if (!ID_RE.test(id)) return fail(404, "not_found", "Заявка не найдена.");
+      const key = "req/" + id;
+      const action = parts[2] || "";
+
+      if (m === "GET") {
+        const r = await st.get(key, { type: "json" });
+        if (!r || !canSee(me, r)) return fail(404, "not_found", "Заявка не найдена.");
+        if (!action) return json({ request: r });
+        if (action === "doc") {
+          const pdf = await buildStamped(r, await loadFiles(st, r.files));
+          const fname = "Счёт_" + String(r.no).padStart(4, "0") + ".pdf";
+          return new Response(pdf, {
+            headers: {
+              "content-type": "application/pdf",
+              "content-disposition": (url.searchParams.get("dl") ? "attachment" : "inline") + "; filename*=UTF-8''" + encodeURIComponent(fname),
+              "cache-control": "private, no-store",
+            },
+          });
+        }
+        if (action === "file") {
+          const fid = parts[3];
+          const f = [...(r.files || []), ...(r.payment?.files || [])].find((x) => x.id === fid);
+          if (!f) return fail(404, "not_found", "Файл не найден.");
+          return sendFile(st, f, !url.searchParams.get("dl"));
+        }
+        return fail(404, "not_found", "Нет такого адреса.");
+      }
+
+      if (m === "POST" && action === "decide") {
+        const decision = body.decision;
+        if (decision !== "approve" && decision !== "reject") bad("Неверное решение.");
+        const comment = clean(body.comment, 1000);
+        if (decision === "reject" && !comment) bad("Напишите причину отклонения.");
+        const r = await mutate(st, key, (r) => {
+          if (!canSee(me, r)) throw new HttpError(404, "not_found", "Заявка не найдена.");
+          if (r.status !== "pending") throw new HttpError(409, "closed", "Согласование по этой заявке уже закрыто.");
+          const a = r.approvers.find((x) => x.login === me.login);
+          if (!a) throw new HttpError(403, "forbidden", "Вы не в списке согласующих.");
+          if (a.status !== "pending") throw new HttpError(409, "done", "Вы уже приняли решение.");
+          a.status = decision === "approve" ? "approved" : "rejected";
+          a.at = Date.now();
+          a.comment = comment;
+          a.name = me.name; a.position = me.position || "";
+          log(r, me, a.status, comment);
+          const was = r.status;
+          recompute(r);
+          if (was !== r.status && r.status === "approved") log(r, { login: "system", name: "Система" }, "all_approved", "Все согласовали. Передано в бухгалтерию.");
+        });
+        return json({ request: r });
+      }
+
+      if (m === "POST" && action === "pay") {
+        if (!me.accountant && !me.admin) return fail(403, "forbidden", "Отметить оплату может только бухгалтерия.");
+        const files = await takeFiles(st, me, body.files).catch((e) => {
+          if (e instanceof HttpError && e.message === "Прикрепите скан или фото счёта.") bad("Прикрепите платёжное поручение.");
+          throw e;
+        });
+        const comment = clean(body.comment, 1000);
+        const r = await mutate(st, key, (r) => {
+          if (r.status !== "approved") throw new HttpError(409, "not_ready", r.status === "paid" ? "Заявка уже оплачена." : "Заявка ещё не согласована всеми.");
+          r.status = "paid";
+          r.payment = { by: me.login, name: me.name, at: Date.now(), comment, files };
+          log(r, me, "paid", comment);
+        });
+        return json({ request: r });
+      }
+
+      if (m === "POST" && action === "comment") {
+        const text = clean(body.text, 1000);
+        if (!text) bad("Пустой комментарий.");
+        const r = await mutate(st, key, (r) => {
+          if (!canSee(me, r)) throw new HttpError(404, "not_found", "Заявка не найдена.");
+          log(r, me, "comment", text);
+        });
+        return json({ request: r });
+      }
+
+      // Исправить и отправить заново: решения сбрасываются, согласование начинается сначала.
+      if (m === "POST" && action === "resubmit") {
+        const f = readFields(body);
+        const approvers = await readApprovers(st, me, body.approvers);
+        const keep = Array.isArray(body.keepFiles) ? body.keepFiles : [];
+        const add = Array.isArray(body.files) ? body.files : [];
+        const fresh = add.length ? await takeFiles(st, me, add) : [];
+        const r = await mutate(st, key, (r) => {
+          if (r.author !== me.login && !me.admin) throw new HttpError(403, "forbidden", "Исправить может только автор заявки.");
+          if (!["pending", "rejected", "cancelled"].includes(r.status)) throw new HttpError(409, "closed", "Согласованную или оплаченную заявку менять нельзя.");
+          const files = [...r.files.filter((x) => keep.includes(x.id)), ...fresh];
+          if (!files.length) bad("Прикрепите скан или фото счёта.");
+          if (files.length > MAX_FILES) bad("Не больше " + MAX_FILES + " файлов.");
+          if (files.reduce((s, x) => s + (x.size || 0), 0) > MAX_TOTAL) bad("Все файлы вместе должны быть не больше 4 МБ.");
+          r.prevRounds = r.prevRounds || [];
+          r.prevRounds.push({ round: r.round || 1, approvers: r.approvers });
+          Object.assign(r, f, { files, approvers, status: "pending", round: (r.round || 1) + 1 });
+          log(r, me, "resubmitted", clean(body.note, 500) || "Исправлено и отправлено заново: " + approvers.map((a) => a.name).join(", "));
+        });
+        return json({ request: r });
+      }
+
+      if (m === "POST" && action === "cancel") {
+        const r = await mutate(st, key, (r) => {
+          if (r.author !== me.login && !me.admin) throw new HttpError(403, "forbidden", "Отозвать может только автор заявки.");
+          if (r.status === "paid") throw new HttpError(409, "closed", "Оплаченную заявку отозвать нельзя.");
+          if (r.status === "cancelled") return false;
+          r.status = "cancelled";
+          log(r, me, "cancelled", clean(body.comment, 500));
+        });
+        return json({ request: r });
+      }
+
+      if (m === "POST" && action === "delete") {
+        if (!me.admin) return fail(403, "forbidden", "Удалить может только администратор.");
+        const r = await st.get(key, { type: "json" });
+        if (!r) return json({ ok: true });
+        for (const f of [...(r.files || []), ...(r.payment?.files || [])]) await st.delete("files/" + f.id);
+        await st.delete(key);
+        return json({ ok: true });
+      }
+      return fail(404, "not_found", "Нет такого адреса.");
+    }
+
+    if (path.startsWith("admin/")) {
+      if (!me.admin) return fail(403, "forbidden", "Это может только администратор.");
+      if (path === "admin/users" && m === "GET") {
+        const users = (await allUsers(st)).map(publicUser).sort((a, b) => (b.admin - a.admin) || a.name.localeCompare(b.name, "ru"));
+        return json({ users });
+      }
+      if (path === "admin/users" && m === "POST") {
+        const login = norm(body.login);
+        validLogin(login); validPw(body.password);
+        const name = clean(body.name, 120);
+        if (!name) bad("Напишите ФИО.");
+        const u = {
+          login, name, position: clean(body.position, 120), ...hashPw(body.password),
+          admin: !!body.admin, approver: !!body.approver, accountant: !!body.accountant, v: 0, created: Date.now(),
+        };
+        const w = await st.setJSON("users/" + login, u, { onlyIfNew: true });
+        if (w?.modified === false) return fail(409, "taken", "Такой логин уже занят.");
+        return json({ user: publicUser(u) });
+      }
+      if (path === "admin/update" && m === "POST") {
+        const login = norm(body.login);
+        const u = LOGIN_RE.test(login) ? await st.get("users/" + login, { type: "json" }) : null;
+        if (!u) return fail(404, "not_found", "Нет такого сотрудника.");
+        if (body.name !== undefined) { const n = clean(body.name, 120); if (!n) bad("Напишите ФИО."); u.name = n; }
+        if (body.position !== undefined) u.position = clean(body.position, 120);
+        for (const k of ["approver", "accountant", "admin", "blocked"]) if (body[k] !== undefined) u[k] = !!body[k];
+        if (login === me.login && (!u.admin || u.blocked)) bad("Нельзя снять права администратора или закрыть доступ самому себе.");
+        if (body.password) { validPw(body.password); Object.assign(u, hashPw(body.password)); u.fails = 0; u.lockUntil = 0; }
+        if (body.password || u.blocked) u.v = (u.v || 0) + 1;
+        await st.setJSON("users/" + login, u);
+        return json({ user: publicUser(u) });
+      }
+    }
+    return fail(404, "not_found", "Нет такого адреса.");
+  } catch (e) {
+    if (e instanceof HttpError) return fail(e.status, e.code, e.message);
+    console.error(e);
+    return fail(500, "server", "Ошибка сервера. Попробуйте ещё раз.");
+  }
+};
+
+export const config = { path: "/api/*" };

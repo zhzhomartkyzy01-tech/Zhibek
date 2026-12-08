@@ -1,0 +1,9 @@
+{
+  "name": "Согласование счетов · Zhebe",
+  "short_name": "Счета",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3f5f4",
+  "theme_color": "#0d241e",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
