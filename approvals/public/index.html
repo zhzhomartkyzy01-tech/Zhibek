@@ -254,13 +254,22 @@ a.mrow:hover{background:#fafcfb}
 .csum{text-align:right;font-weight:700;font-size:13px}
 @media (max-width:980px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rgrid{grid-template-columns:1fr}}
 @media (max-width:520px){.kpis{grid-template-columns:1fr}.crow{grid-template-columns:92px minmax(0,1fr) auto}}
+.langsw{display:inline-flex;border:1px solid var(--line-2);border-radius:999px;padding:2px;gap:2px;background:#fff;flex:none}
+.langsw button{border:0;background:none;font:inherit;font-size:12px;font-weight:700;letter-spacing:.04em;padding:5px 9px;border-radius:999px;color:var(--muted);cursor:pointer}
+.langsw button.on{background:var(--pine);color:#fff}
+.langsw.dark{background:var(--pine-2);border-color:#2c5446}
+.langsw.dark button{color:#cfe0d8}
+.langsw.dark button.on{background:var(--gold);color:var(--pine)}
+.top-in .btn{white-space:nowrap}
+@media (max-width:760px){.langsw button{padding:4px 7px;font-size:11px}.top-in{gap:8px}}
+@media (max-width:380px){.brand .plate img{height:24px}.brand .plate{padding:3px 6px}}
 @media print{.top,.no-print{display:none!important}body{background:#fff}}
 </style>
 </head>
 <body>
 <div id="app"><div class="loading"><span class="spin"></span></div></div>
 <div id="modal-root"></div>
-
+<script src="i18n.js"></script>
 <script>
 "use strict";
 // ---------- helpers ----------
@@ -380,7 +389,7 @@ async function renderAuth() {
   const setup = !hasUsers;
   app.innerHTML = `
   <div class="auth"><form class="card pad stack" id="authf" autocomplete="on">
-    <div><span class="logo"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span></div>
+    <div class="row" style="justify-content:space-between;align-items:flex-start"><span class="logo"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span>${langSwitch()}</div>
     <div class="stack" style="gap:4px">
       <h1>${setup ? "Первый запуск" : "Согласование счетов"}</h1>
       <p class="muted small">${setup ? "Создайте аккаунт администратора. Потом вы сами выдадите логины и пароли менеджерам, логистам и бухгалтерии." : "Войдите с логином и паролем, которые выдал администратор."}</p>
@@ -427,12 +436,13 @@ function renderShell() {
     me.admin ? ["users", "Сотрудники", 0] : null,
   ].filter(Boolean);
   const route = (location.hash.slice(2).split("/")[0]) || "";
-  document.title = (c.inbox + (isBuh ? c.pay : 0) ? `(${c.inbox + (isBuh ? c.pay : 0)}) ` : "") + "Согласование счетов · Zhebe";
-  const roles = [me.admin && "администратор", me.approver && "согласующий", me.accountant && "бухгалтерия"].filter(Boolean).join(", ") || "сотрудник";
+  document.title = (c.inbox + (isBuh ? c.pay : 0) ? `(${c.inbox + (isBuh ? c.pay : 0)}) ` : "") + T("Согласование счетов · Zhebe");
+  const roles = [me.admin && "администратор", me.approver && "согласующий", me.accountant && "бухгалтерия"].filter(Boolean).map(T).join(", ") || T("сотрудник");
   return `
   <header class="top no-print"><div class="top-in">
     <a class="brand" href="#/"><span class="plate"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span><b>Согласование счетов</b></a>
     <span class="spacer"></span>
+    ${langSwitch("dark")}
     <a class="btn primary sm" href="#/new">＋ Новая заявка</a>
     <div class="who">
       <button class="me" id="mebtn" aria-haspopup="true"><span class="avatar">${esc(initials(me.name))}</span><span class="nm">${esc(me.name)}</span></button>
@@ -570,7 +580,7 @@ const urgRank = (r) => ({ asap: 2, urgent: 1 }[r.urgency] || 0);
 function myTurn(r) { return r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending"); }
 function apprDots(r) {
   const done = r.approvers.filter((a) => a.status === "approved").length;
-  return `<span class="dots" title="${esc(r.approvers.map((a) => a.name + ": " + ({ approved: "согласовал(а)", rejected: "отклонил(а)", pending: "ждём" }[a.status])).join("\n"))}">${r.approvers.map((a) => `<span class="dot ${a.status}"></span>`).join("")}<span class="small muted" style="margin-left:4px">${done}/${r.approvers.length}</span></span>`;
+  return `<span class="dots" title="${esc(r.approvers.map((a) => a.name + ": " + T({ approved: "согласовал(а)", rejected: "отклонил(а)", pending: "ждём" }[a.status])).join("\n"))}">${r.approvers.map((a) => `<span class="dot ${a.status}"></span>`).join("")}<span class="small muted" style="margin-left:4px">${done}/${r.approvers.length}</span></span>`;
 }
 function renderRows(rows, route) {
   const tbl = `<div class="tbl"><table class="t"><thead><tr><th>№</th><th>Дата</th><th>Клиент / агент</th><th style="text-align:right">Сумма</th><th>Срочность</th><th>Согласование</th><th>Статус</th>${route !== "mine" ? "<th>Инициатор</th>" : ""}</tr></thead><tbody>
@@ -1009,7 +1019,7 @@ function viewReport(view) {
   const plural = (n) => n + " " + (n % 10 === 1 && n % 100 !== 11 ? "счёт" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "счёта" : "счетов");
 
   view.innerHTML = `
-  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Сводка: ${new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", weekday: "long" })}</h1>
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Сводка: ${longDate(new Date())}</h1>
     <p class="muted small">Что оплатить сегодня, что придёт завтра и что ещё на согласовании. Суммы по каждой валюте отдельно.</p></div>
     <button class="btn no-print" id="prt">🖨 Распечатать</button></div>
   <div class="kpis">
@@ -1191,7 +1201,7 @@ function viewExport(view) {
 // Добавить сотрудников списком: строки, скопированные из Excel (Логин, Пароль, ФИО, Должность, Роль)
 function parseRoles(t) {
   const s = String(t || "").toLowerCase();
-  return { approver: s.includes("соглас"), accountant: s.includes("бух"), admin: s.includes("админ") };
+  return { approver: s.includes("соглас") || s.includes("келіс"), accountant: s.includes("бух"), admin: s.includes("админ") || s.includes("әкімші") };
 }
 function bulkForm(existing) {
   const m = modal(`<h2>Добавить списком из Excel</h2>
@@ -1289,7 +1299,7 @@ function userForm(u) {
       cache.approvers = null;
       if (isNew || pw) {
         const login = isNew ? body.login : u.login;
-        const text = `Сайт согласования счетов: ${location.origin}\nЛогин: ${login}\nПароль: ${pw}`;
+        const text = `${T("Сайт согласования счетов")}: ${location.origin}\n${T("Логин:")} ${login}\n${T("Пароль")}: ${pw}`;
         const m2 = modal(`<h2>${isNew ? "Сотрудник добавлен" : "Пароль изменён"}</h2><p class="muted small">Отправьте эти данные сотруднику. Пароль больше нигде не покажется.</p><div class="cred">${esc(text)}</div>
           <div class="row" style="justify-content:flex-end"><button class="btn" id="cpy">📋 Скопировать</button><button class="btn primary" id="cok">Готово</button></div>`);
         $("#cpy").onclick = () => navigator.clipboard?.writeText(text).then(() => toast("Скопировано"), () => toast("Выделите текст и скопируйте вручную"));
