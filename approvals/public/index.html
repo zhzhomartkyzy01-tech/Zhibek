@@ -1220,8 +1220,15 @@ function userForm(u) {
       ${isNew ? "" : `<label class="check"><input type="checkbox" id="rbl" ${u?.blocked ? "checked" : ""}><span><b style="color:var(--red)">Закрыть доступ</b><div class="small muted">Сотрудник не сможет войти (например, уволился). История сохранится.</div></span></label>`}
     </div>
     <div class="err" hidden></div>
-    <div class="row" style="justify-content:flex-end"><button class="btn" id="ucx">Отмена</button><button class="btn primary" id="uok">${isNew ? "Создать" : "Сохранить"}</button></div>`);
+    <div class="row" style="justify-content:flex-end">${!isNew && u.login !== me.login ? `<button class="btn no" id="udel" style="margin-right:auto">🗑 Удалить</button>` : ""}<button class="btn" id="ucx">Отмена</button><button class="btn primary" id="uok">${isNew ? "Создать" : "Сохранить"}</button></div>`);
   $("#gen").onclick = () => ($("#upw").value = genPw());
+  if ($("#udel")) $("#udel").onclick = async () => {
+    m.close();
+    const okk = await ask("Удалить сотрудника «" + u.name + "»?", "Он больше не сможет войти. Его заявки и отметки согласования останутся на сайте с его ФИО. Отменить удаление нельзя.", null, "Удалить");
+    if (okk === null) return;
+    try { await api("POST", "admin/delete", { login: u.login }); cache.approvers = null; toast("Сотрудник удалён"); router(); }
+    catch (x) { toast(x.message, 6000); }
+  };
   $("#ucx").onclick = m.close;
   $("#uok").onclick = (e) => busy(e.currentTarget, async () => {
     const body = { name: $("#un").value, position: $("#upos").value, approver: $("#rap").checked, accountant: $("#rac").checked, admin: $("#rad").checked };

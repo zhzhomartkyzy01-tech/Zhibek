@@ -476,6 +476,17 @@ export default async (req) => {
         if (w?.modified === false) return fail(409, "taken", "Такой логин уже занят.");
         return json({ user: publicUser(u) });
       }
+      // Удалить сотрудника. Его заявки и отметки остаются (ФИО в них сохранено).
+      if (path === "admin/delete" && m === "POST") {
+        const login = norm(body.login);
+        if (login === me.login) bad("Свой аккаунт удалить нельзя.");
+        const u = LOGIN_RE.test(login) ? await st.get("users/" + login, { type: "json" }) : null;
+        if (!u) return json({ ok: true });
+        const waiting = (await readAllReqs(st)).filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === login && a.status === "pending"));
+        if (waiting.length) bad("Сотрудник ещё не принял решение по заявкам " + waiting.map((r) => "№ " + String(r.no).padStart(4, "0")).join(", ") + ". Пусть сначала решит, или автор исправит заявку и выберет другого согласующего. Пока можно закрыть ему доступ.");
+        await st.delete("users/" + login);
+        return json({ ok: true });
+      }
       if (path === "admin/update" && m === "POST") {
         const login = norm(body.login);
         const u = LOGIN_RE.test(login) ? await st.get("users/" + login, { type: "json" }) : null;
