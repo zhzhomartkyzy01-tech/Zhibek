@@ -1188,6 +1188,49 @@ function viewExport(view) {
 }
 
 // ---------- users (admin) ----------
+// Добавить сотрудников списком: строки, скопированные из Excel (Логин, Пароль, ФИО, Должность, Роль)
+function parseRoles(t) {
+  const s = String(t || "").toLowerCase();
+  return { approver: s.includes("соглас"), accountant: s.includes("бух"), admin: s.includes("админ") };
+}
+function bulkForm(existing) {
+  const m = modal(`<h2>Добавить списком из Excel</h2>
+    <p class="small muted">В Excel выделите строки с сотрудниками (столбцы <b>Логин, Пароль, ФИО, Должность, Роль</b>, без заголовка), скопируйте (Ctrl+C) и вставьте сюда (Ctrl+V). Пустые строки и строки без ФИО пропускаются.</p>
+    <textarea class="i mono" id="bt" style="min-height:160px;font-size:13px" placeholder="a.ivanov&#9;k7m3p9qx&#9;Иванов Иван&#9;Менеджер&#9;Сотрудник"></textarea>
+    <div id="bprev"></div>
+    <div class="err" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="bcx">Отмена</button><button class="btn primary" id="bok" disabled>Создать</button></div>`);
+  m.root.style.maxWidth = "760px";
+  let rows = [];
+  const taken = new Set(existing.map((u) => u.login));
+  const parse = () => {
+    rows = $("#bt").value.split(/\r?\n/).map((l) => l.split("\t").map((x) => x.trim())).filter((c) => c.length >= 3 && c[2] && !/^логин$/i.test(c[0]) && !/пример/i.test(c.join(" ")))
+      .map((c) => {
+        const r = { login: c[0].toLowerCase(), password: c[1], name: c[2], position: c[3] || "", roleText: c[4] || "", ...parseRoles(c[4]) };
+        r.err = !/^[a-z0-9._-]{3,32}$/.test(r.login) ? "логин: латиница, 3–32 знака" : taken.has(r.login) ? "логин уже есть на сайте" : String(r.password).length < 6 ? "пароль короче 6 символов" : "";
+        return r;
+      });
+    const seen = new Set();
+    rows.forEach((r) => { if (!r.err && seen.has(r.login)) r.err = "логин повторяется в списке"; seen.add(r.login); });
+    const ok = rows.filter((r) => !r.err).length;
+    $("#bprev").innerHTML = rows.length ? `<div class="small" style="margin-bottom:6px">Будет создано: <b>${ok}</b>${rows.length - ok ? `, с ошибками: <b style="color:var(--red)">${rows.length - ok}</b> (их пропустим)` : ""}</div>
+      <div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px"><table class="t"><tbody>${rows.map((r) => `<tr style="cursor:default"><td class="mono small">${esc(r.login)}</td><td><b>${esc(r.name)}</b><div class="small muted">${esc(r.position)}</div></td><td>${rolesHtml(r)}</td><td class="small" style="color:var(--red)">${esc(r.err)}</td></tr>`).join("")}</tbody></table></div>` : "";
+    $("#bok").disabled = !ok;
+  };
+  $("#bt").oninput = parse;
+  $("#bcx").onclick = m.close;
+  $("#bok").onclick = (e) => busy(e.currentTarget, async () => {
+    let n = 0; const fails = [];
+    for (const r of rows.filter((x) => !x.err)) {
+      try { await api("POST", "admin/users", { login: r.login, password: r.password, name: r.name, position: r.position, approver: r.approver, accountant: r.accountant, admin: r.admin }); n++; }
+      catch (x) { fails.push(r.login + ": " + x.message); }
+    }
+    cache.approvers = null;
+    if (fails.length) { showErr($(".err", m.root), new Error("Создано " + n + ". Не получилось: " + fails.join("; "))); return; }
+    m.close(); toast("Создано сотрудников: " + n, 4000); router();
+  });
+}
+
 const genPw = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let s = ""; const r = crypto.getRandomValues(new Uint32Array(8)); for (const x of r) s += a[x % a.length]; return s; };
 function rolesHtml(u) {
   return `<span class="roles">${u.admin ? '<span class="role a">Админ</span>' : ""}${u.approver ? '<span class="role p">Согласующий</span>' : ""}${u.accountant ? '<span class="role b">Бухгалтерия</span>' : ""}${!u.admin && !u.approver && !u.accountant ? '<span class="role">Менеджер / логист</span>' : ""}${u.blocked ? '<span class="role x">Доступ закрыт</span>' : ""}</span>`;
@@ -1196,7 +1239,7 @@ async function viewUsers(view) {
   const { users } = await api("GET", "admin/users");
   view.innerHTML = `
   <div class="head"><div class="stack" style="gap:2px;flex:1"><h1>Сотрудники</h1><p class="muted small">Выдайте каждому логин и пароль. Создавать заявки могут все; согласующих и бухгалтерию отметьте галочками.</p></div>
-  <button class="btn primary" id="addu">＋ Добавить сотрудника</button></div>
+  <div class="row"><button class="btn" id="bulku">📋 Добавить списком из Excel</button><button class="btn primary" id="addu">＋ Добавить сотрудника</button></div></div>
   <div class="card">
     <div class="tbl"><table class="t"><thead><tr><th>ФИО</th><th>Логин</th><th>Роли</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr data-u="${esc(u.login)}" style="${u.blocked ? "opacity:.6" : ""}"><td><b>${esc(u.name)}</b><div class="small muted">${esc(u.position)}</div></td><td class="mono">${esc(u.login)}</td><td>${rolesHtml(u)}</td><td style="text-align:right"><button class="btn sm">Изменить</button></td></tr>`).join("")}
@@ -1204,6 +1247,7 @@ async function viewUsers(view) {
     <div class="cards">${users.map((u) => `<a class="rc" href="javascript:void 0" data-u="${esc(u.login)}" style="${u.blocked ? "opacity:.6" : ""}"><div class="l1"><b>${esc(u.name)}</b><span class="mono small muted">${esc(u.login)}</span></div><div class="small muted">${esc(u.position)}</div><div class="l2">${rolesHtml(u)}</div></a>`).join("")}</div>
   </div>`;
   $("#addu").onclick = () => userForm(null);
+  $("#bulku").onclick = () => bulkForm(users);
   $$("[data-u]").forEach((el) => (el.onclick = () => userForm(users.find((u) => u.login === el.dataset.u))));
 }
 function userForm(u) {
