@@ -36,6 +36,12 @@ export function fmtMoney(n, cur) {
   const s = Number(n || 0).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/ | /g, " ");
   return s + " " + (cur || "");
 }
+// Служебные записки на оплату: вид расхода и статьи
+export const EXP_TYPES = { transport: "Доп. расходы по перевозке", admin: "Административные расходы" };
+export const EXP_CATS = {
+  transport: ["Простой / сверхнормативное хранение", "Погрузка, разгрузка, перегруз", "Доп. услуги агента / экспедитора", "Таможенные и портовые сборы", "Штрафы и неустойки", "Охрана, сопровождение, страхование", "Прочее по перевозке"],
+  admin: ["Аренда и коммунальные услуги", "Связь и интернет", "Канцтовары и хозтовары", "Командировка", "Ремонт и обслуживание", "Обучение", "Представительские расходы", "Прочие административные"],
+};
 const reqNo = (r) => "№ " + String(r.no || 0).padStart(4, "0");
 
 // Рисование в «видимых» координатах страницы, с учётом поворота (/Rotate) и смещения CropBox.
@@ -122,8 +128,11 @@ export async function buildStamped(r, files) {
   const reg = await doc.embedFont(Buffer.from(REGULAR, "base64"), { subset: true });
   const bold = await doc.embedFont(Buffer.from(BOLD, "base64"), { subset: true });
   const c = cleaner(reg);
-  doc.setTitle("Счёт " + reqNo(r) + " — " + c(r.client));
+  const memo = r.kind === "memo";
+  doc.setTitle((memo ? "Служебная записка " : "Счёт ") + reqNo(r) + " — " + c(r.client));
   doc.setCreator("Согласование счетов");
+
+  if (memo) drawMemo(doc, r, reg, bold, c);
 
   const broken = [];
   for (const f of files) {
@@ -175,17 +184,23 @@ export async function buildStamped(r, files) {
   const text = (s, x, size, o = {}) => page.drawText(c(s), { x, y, size, font: o.bold ? bold : reg, color: o.color || DARK });
   newPage();
 
-  text("ЛИСТ СОГЛАСОВАНИЯ СЧЁТА НА ОПЛАТУ", L, 15, { bold: true });
+  text(memo ? "ЛИСТ СОГЛАСОВАНИЯ СЛУЖЕБНОЙ ЗАПИСКИ" : "ЛИСТ СОГЛАСОВАНИЯ СЧЁТА НА ОПЛАТУ", L, 15, { bold: true });
   y -= 20;
   text(reqNo(r) + "  ·  создан " + fmtDate(r.created), L, 10, { color: GRAY });
   y -= 26;
 
-  const rows = [
+  const rows = memo ? [
+    ["Вид расхода", EXP_TYPES[r.expType] || "—"],
+    ["Статья", r.category],
+    ...(r.expType === "transport" ? [["Перевозка", r.ref], ["Перевыставить клиенту", r.rebill ? "Да" : "Нет"]] : []),
+    ["За что платим", r.client],
+    ["Получатель", r.agent],
+  ] : [
     ["Клиент", r.client],
     ["Агент", r.agent],
     ["Сумма", fmtMoney(r.amount, r.currency)],
     ["Срочность", (URGENCY[r.urgency] || r.urgency) + (r.dueDate ? ", оплатить до " + r.dueDate.split("-").reverse().join(".") : "")],
-    ["Назначение / комментарий", r.purpose || "—"],
+    [memo ? "Обоснование" : "Назначение / комментарий", r.purpose || "—"],
     ["Инициатор", r.authorName + (r.authorPosition ? ", " + r.authorPosition : "")],
     ["Статус", STATUS[r.status] || r.status],
   ];
@@ -238,4 +253,67 @@ export async function buildStamped(r, files) {
   text("Сформировано " + fmtDate(Date.now()) + ". Отметки поставлены автоматически системой согласования.", L, 8, { color: GRAY });
 
   return await doc.save();
+}
+
+// Первая страница служебной записки: сайт составляет её сам из полей формы.
+// Внизу оставлено место под штампы согласования.
+function drawMemo(doc, r, reg, bold, c) {
+  const PW = A4[0], PH = A4[1], L = 60, R = PW - 56, TW = R - L;
+  let page = doc.addPage(A4), y = PH - 64, first = true;
+  const floor = () => (first ? 170 : 56);
+  const need = (h) => { if (y - h < floor()) { page = doc.addPage(A4); y = PH - 64; first = false; } };
+  const put = (s, x, size, o = {}) => page.drawText(c(s), { x, y, size, font: o.bold ? bold : reg, color: o.color || DARK });
+  const para = (s, x, size, w, o = {}) => { for (const ln of wrap(o.bold ? bold : reg, size, c(s), w)) { need(size + 4); page.drawText(ln, { x, y, size, font: o.bold ? bold : reg, color: o.color || DARK }); y -= size + 4; } };
+
+  // кому / от кого — справа
+  const RX = PW / 2 + 10, RW = R - RX;
+  put("Кому:", RX, 9.5, { color: GRAY }); y -= 14;
+  for (const a of r.approvers || []) para(a.name + (a.position ? ", " + a.position : ""), RX, 10, RW);
+  y -= 6;
+  put("От:", RX, 9.5, { color: GRAY }); y -= 14;
+  para(r.authorName + (r.authorPosition ? ", " + r.authorPosition : ""), RX, 10, RW);
+
+  y -= 26;
+  const title = "СЛУЖЕБНАЯ ЗАПИСКА";
+  page.drawText(title, { x: (PW - bold.widthOfTextAtSize(title, 16)) / 2, y, size: 16, font: bold, color: DARK });
+  y -= 18;
+  const sub = reqNo(r) + " от " + fmtDate(r.created, false);
+  page.drawText(c(sub), { x: (PW - reg.widthOfTextAtSize(c(sub), 10)) / 2, y, size: 10, font: reg, color: GRAY });
+  y -= 30;
+  para("О выплате: " + r.client, L, 11.5, TW, { bold: true });
+  y -= 8;
+  para("Прошу согласовать и оплатить расход:", L, 10.5, TW);
+  y -= 6;
+
+  const rows = [
+    ["Вид расхода", EXP_TYPES[r.expType] || "—"],
+    ["Статья расхода", r.category],
+    ...(r.expType === "transport" ? [["Перевозка", r.ref]] : []),
+    ["Получатель", r.agent],
+    ["Сумма", fmtMoney(r.amount, r.currency)],
+    ["Срочность", (URGENCY[r.urgency] || r.urgency) + (r.dueDate ? ", оплатить до " + r.dueDate.split("-").reverse().join(".") : "")],
+    ...(r.expType === "transport" ? [["Перевыставить клиенту", r.rebill ? "Да" : "Нет"]] : []),
+  ];
+  const KW = 140;
+  for (const [k, v] of rows) {
+    const lines = wrap(k === "Сумма" ? bold : reg, 10.5, c(v || "—"), TW - KW - 12);
+    need(lines.length * 14 + 8);
+    page.drawLine({ start: { x: L, y: y + 12 }, end: { x: R, y: y + 12 }, thickness: 0.4, color: LINE });
+    put(k, L + 6, 9.5, { color: GRAY });
+    lines.forEach((ln, i) => page.drawText(ln, { x: L + KW, y: y - i * 14, size: 10.5, font: k === "Сумма" ? bold : reg, color: DARK }));
+    y -= lines.length * 14 + 6;
+  }
+  page.drawLine({ start: { x: L, y: y + 12 }, end: { x: R, y: y + 12 }, thickness: 0.4, color: LINE });
+  y -= 14;
+  need(30);
+  put("Обоснование", L, 11, { bold: true }); y -= 16;
+  para(r.purpose || "—", L, 10.5, TW);
+  y -= 10;
+  need(30);
+  put("Приложения", L, 11, { bold: true }); y -= 16;
+  if (r.files?.length) r.files.forEach((f, i) => para(i + 1 + ". " + f.name, L, 10, TW));
+  else para("нет", L, 10, TW, { color: GRAY });
+  y -= 18;
+  need(30);
+  para("Инициатор: " + r.authorName + (r.authorPosition ? ", " + r.authorPosition : "") + ". Подано в системе согласования " + fmtDate(r.created) + ".", L, 9.5, TW, { color: GRAY });
 }

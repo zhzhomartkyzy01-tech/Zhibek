@@ -9,7 +9,7 @@
 //       accountant (бухгалтерия: видит все заявки и отмечает оплату). Создавать заявки может каждый.
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
-import { buildStamped, checkPdf } from "../../lib/pdf.mjs";
+import { buildStamped, checkPdf, EXP_TYPES, EXP_CATS } from "../../lib/pdf.mjs";
 
 const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
 const ID_RE = /^[a-z0-9]{10,40}$/;
@@ -130,6 +130,7 @@ const canSee = (u, r) => u.admin || u.accountant || r.author === u.login || (r.a
 const summary = (r) => ({
   id: r.id, no: r.no, client: r.client, agent: r.agent, amount: r.amount, currency: r.currency,
   urgency: r.urgency, dueDate: r.dueDate, status: r.status, author: r.author, authorName: r.authorName,
+  kind: r.kind || "invoice", expType: r.expType || "", category: r.category || "",
   created: r.created, updated: r.updated,
   approvers: r.approvers.map((a) => ({ login: a.login, name: a.name, status: a.status })),
   paidAt: r.payment?.at || null,
@@ -165,16 +166,29 @@ async function loadFiles(st, list) {
   }
   return out;
 }
-function readFields(b) {
-  const client = clean(b.client, 200), agent = clean(b.agent, 200), purpose = clean(b.purpose, 2000);
-  if (!client) bad("Укажите клиента.");
-  if (!agent) bad("Укажите агента.");
+// Служебная записка: client = тема (за что платим), agent = получатель, purpose = обоснование.
+function readFields(b, kind) {
+  const memo = kind === "memo";
+  const client = clean(b.client, 200), agent = clean(b.agent, 200), purpose = clean(b.purpose, memo ? 4000 : 2000);
+  if (!client) bad(memo ? "Укажите, за что платим." : "Укажите клиента.");
+  if (!agent) bad(memo ? "Укажите получателя." : "Укажите агента.");
+  let extra = {};
+  if (memo) {
+    const expType = EXP_TYPES[b.expType] ? b.expType : "";
+    if (!expType) bad("Выберите вид расхода.");
+    const category = EXP_CATS[expType].includes(b.category) ? b.category : "";
+    if (!category) bad("Выберите статью расхода.");
+    const ref = expType === "transport" ? clean(b.ref, 300) : "";
+    if (expType === "transport" && !ref) bad("Укажите перевозку: клиент, рейс, контейнер или вагон.");
+    if (!purpose) bad("Напишите обоснование: почему возник расход.");
+    extra = { expType, category, ref, rebill: expType === "transport" && !!b.rebill && b.rebill !== "0" };
+  }
   const amount = Math.round(Number(String(b.amount ?? "").replace(/\s/g, "").replace(",", ".")) * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e13) bad("Укажите сумму больше нуля.");
   const currency = CURRENCIES.includes(b.currency) ? b.currency : "KZT";
   const urgency = URGENCIES.includes(b.urgency) ? b.urgency : "normal";
   const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || "")) ? b.dueDate : "";
-  return { client, agent, amount, currency, urgency, dueDate, purpose };
+  return { client, agent, amount, currency, urgency, dueDate, purpose, ...extra };
 }
 async function readApprovers(st, me, logins) {
   if (!Array.isArray(logins) || !logins.length) bad("Выберите, кто согласует.");
@@ -303,11 +317,12 @@ export default async (req) => {
     }
 
     if (path === "req" && m === "POST") {
-      const f = readFields(body);
+      const kind = body.kind === "memo" ? "memo" : "invoice";
+      const f = readFields(body, kind);
       const approvers = await readApprovers(st, me, body.approvers);
-      const files = await takeFiles(st, me, body.files);
+      const files = kind === "memo" && !(Array.isArray(body.files) && body.files.length) ? [] : await takeFiles(st, me, body.files);
       const r = {
-        id: newId(), no: await nextNo(st), ...f, files, approvers,
+        id: newId(), no: await nextNo(st), kind, ...f, files, approvers,
         author: me.login, authorName: me.name, authorPosition: me.position || "",
         status: "pending", round: 1, payment: null, history: [], created: Date.now(),
       };
@@ -331,7 +346,7 @@ export default async (req) => {
         }
         if (action === "doc") {
           const pdf = await buildStamped(r, await loadFiles(st, r.files));
-          const fname = "Счёт_" + String(r.no).padStart(4, "0") + ".pdf";
+          const fname = (r.kind === "memo" ? "Служебная_записка_" : "Счёт_") + String(r.no).padStart(4, "0") + ".pdf";
           return new Response(pdf, {
             headers: {
               "content-type": "application/pdf",
@@ -400,7 +415,9 @@ export default async (req) => {
 
       // Исправить и отправить заново: решения сбрасываются, согласование начинается сначала.
       if (m === "POST" && action === "resubmit") {
-        const f = readFields(body);
+        const cur = await st.get(key, { type: "json" });
+        if (!cur) return fail(404, "not_found", "Заявка не найдена.");
+        const f = readFields(body, cur.kind);
         const approvers = await readApprovers(st, me, body.approvers);
         const keep = Array.isArray(body.keepFiles) ? body.keepFiles : [];
         const add = Array.isArray(body.files) ? body.files : [];
@@ -409,7 +426,7 @@ export default async (req) => {
           if (r.author !== me.login && !me.admin) throw new HttpError(403, "forbidden", "Исправить может только автор заявки.");
           if (!["pending", "rejected", "cancelled"].includes(r.status)) throw new HttpError(409, "closed", "Согласованную или оплаченную заявку менять нельзя.");
           const files = [...r.files.filter((x) => keep.includes(x.id)), ...fresh];
-          if (!files.length) bad("Прикрепите скан или фото счёта.");
+          if (!files.length && r.kind !== "memo") bad("Прикрепите скан или фото счёта.");
           if (files.length > MAX_FILES) bad("Не больше " + MAX_FILES + " файлов.");
           if (files.reduce((s, x) => s + (x.size || 0), 0) > MAX_TOTAL) bad("Все файлы вместе должны быть не больше 4 МБ.");
           r.prevRounds = r.prevRounds || [];

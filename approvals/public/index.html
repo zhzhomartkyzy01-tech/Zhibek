@@ -144,7 +144,7 @@ table.t{width:100%;border-collapse:collapse}
 .t tbody tr{cursor:pointer}
 .t tbody tr:hover{background:#fafcfb}
 .t tr.mine-turn{background:#fffbea}
-.t .num{font-weight:700;color:var(--muted)}
+.t .num{font-weight:700;color:var(--muted);white-space:nowrap}
 .t .amt{text-align:right;font-weight:700;white-space:nowrap}
 .dots{display:flex;gap:3px;align-items:center}
 .dot{width:10px;height:10px;border-radius:50%;background:#d6dcd9}
@@ -261,6 +261,11 @@ a.mrow:hover{background:#fafcfb}
 .langsw.dark button{color:#cfe0d8}
 .langsw.dark button.on{background:var(--gold);color:var(--pine)}
 .top-in .btn{white-space:nowrap}
+.kind{display:inline-block;background:#efe7ff;color:#5b3cc4;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.03em;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.kindsw{display:flex;gap:4px;background:#fff;border:1px solid var(--line-2);border-radius:12px;padding:4px;flex:none}
+.kindsw a{padding:8px 14px;border-radius:9px;text-decoration:none;color:var(--muted);font-weight:700;font-size:14px;white-space:nowrap}
+.kindsw a.on{background:var(--pine);color:#fff}
+@media (max-width:760px){.kindsw{width:100%}.kindsw a{flex:1;text-align:center;padding:8px 6px;font-size:13px}}
 @media (max-width:760px){.langsw button{padding:4px 7px;font-size:11px}.top-in{gap:8px}}
 @media (max-width:380px){.brand .plate img{height:24px}.brand .plate{padding:3px 6px}}
 @media print{.top,.no-print{display:none!important}body{background:#fff}}
@@ -284,6 +289,15 @@ const CUR = { KZT: "₸", USD: "$", EUR: "€", RUB: "₽", CNY: "¥" };
 const STATUS = { pending: "На согласовании", rejected: "Отклонён", approved: "Согласован · к оплате", paid: "Оплачен", cancelled: "Отозван" };
 const URG = { normal: "Обычная", urgent: "Срочно", asap: "Очень срочно" };
 const MAX_TOTAL = 4 * 1024 * 1024;
+// Служебные записки: client = за что платим, agent = получатель, purpose = обоснование
+const EXP_TYPES = { transport: "Доп. расходы по перевозке", admin: "Административные расходы" };
+const EXP_ICON = { transport: "🚚", admin: "🏢" };
+const EXP_CATS = {
+  transport: ["Простой / сверхнормативное хранение", "Погрузка, разгрузка, перегруз", "Доп. услуги агента / экспедитора", "Таможенные и портовые сборы", "Штрафы и неустойки", "Охрана, сопровождение, страхование", "Прочее по перевозке"],
+  admin: ["Аренда и коммунальные услуги", "Связь и интернет", "Канцтовары и хозтовары", "Командировка", "Ремонт и обслуживание", "Обучение", "Представительские расходы", "Прочие административные"],
+};
+const isMemo = (r) => r.kind === "memo";
+const kindTag = (r) => isMemo(r) ? `<span class="kind" title="Служебная записка">СЗ</span>` : "";
 
 const money = (n, c) => Number(n || 0).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (CUR[c] || c || "");
 const no = (n) => "№ " + String(n || 0).padStart(4, "0");
@@ -494,7 +508,7 @@ async function router() {
   window.scrollTo(0, 0);
   if (!cache.requests && ["new", "edit", "req", "users"].includes(route)) loadRequests().then(() => seq === renderSeq && refreshTabs()).catch(() => {});
   try {
-    if (route === "new") return viewForm(view, null);
+    if (route === "new") return viewForm(view, null, arg === "memo" ? "memo" : "invoice");
     if (route === "edit") return viewForm(view, arg);
     if (route === "req") return viewDetail(view, arg, seq);
     if (route === "users" && me.admin) return viewUsers(view);
@@ -520,7 +534,7 @@ const LIST_TITLES = {
   pay: ["Бухгалтерия", "Счета, которые согласовали все. Оплатите и прикрепите платёжку."],
   all: ["Все заявки", ""],
 };
-const listState = { q: "", status: "", sub: { inbox: "todo", pay: "todo", mine: "active" } };
+const listState = { q: "", status: "", kind: "", sub: { inbox: "todo", pay: "todo", mine: "active" } };
 
 function viewList(view, route) {
   if (!LIST_TITLES[route]) { location.replace("#/"); return; }
@@ -558,6 +572,7 @@ function viewList(view, route) {
         ${subs ? `<div class="seg" style="flex:none">${subs.map(([k, t]) => `<label><input type="radio" name="sub" value="${k}" ${k === sub ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>` : ""}
         <input class="i" id="q" type="search" placeholder="Поиск: клиент, агент, №, сумма" value="${esc(listState.q)}">
         ${route === "all" ? `<select class="i" id="stf"><option value="">Все статусы</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${listState.status === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
+        <select class="i" id="kf" style="flex:0 1 210px"><option value="">Счета и служебные записки</option><option value="invoice" ${listState.kind === "invoice" ? "selected" : ""}>Только счета</option><option value="memo" ${listState.kind === "memo" ? "selected" : ""}>Только служебные записки</option></select>
         <span class="spacer"></span>
         <button class="btn ghost sm" id="refresh" title="Обновить">⟳ Обновить</button>
       </div>
@@ -567,12 +582,14 @@ function viewList(view, route) {
     const q = listState.q.trim().toLowerCase();
     let rows = list;
     if (route === "all" && listState.status) rows = rows.filter((r) => r.status === listState.status);
-    if (q) rows = rows.filter((r) => [no(r.no), String(r.no), r.client, r.agent, r.authorName, String(r.amount), money(r.amount, r.currency)].join(" ").toLowerCase().includes(q));
+    if (listState.kind) rows = rows.filter((r) => (r.kind || "invoice") === listState.kind);
+    if (q) rows = rows.filter((r) => [no(r.no), String(r.no), r.client, r.agent, r.authorName, r.category || "", isMemo(r) ? "сз служебная записка" : "", String(r.amount), money(r.amount, r.currency)].join(" ").toLowerCase().includes(q));
     $("#listbody").innerHTML = rows.length ? renderRows(rows, route) : `<div class="empty"><div class="big">${route === "inbox" && sub === "todo" ? "✅" : route === "pay" && sub === "todo" ? "🧾" : "📭"}</div>${q ? "Ничего не найдено." : route === "inbox" && sub === "todo" ? "Всё согласовано, новых счетов нет." : route === "pay" && sub === "todo" ? "Нет счетов к оплате." : route === "mine" ? 'Заявок пока нет. <a href="#/new">Создать первую</a>' : "Пусто."}</div>`;
   };
   draw();
   $("#q").oninput = (e) => { listState.q = e.target.value; draw(); };
   if ($("#stf")) $("#stf").onchange = (e) => { listState.status = e.target.value; draw(); };
+  $("#kf").onchange = (e) => { listState.kind = e.target.value; draw(); };
   $$("input[name=sub]").forEach((r) => (r.onchange = () => { listState.sub[route] = r.value; viewList(view, route); }));
   $("#refresh").onclick = (e) => busy(e.currentTarget, async () => { await loadRequests(true); router(); });
 }
@@ -587,7 +604,7 @@ function renderRows(rows, route) {
   ${rows.map((r) => `<tr data-id="${esc(r.id)}" class="${myTurn(r) ? "mine-turn" : ""}">
     <td class="num">${no(r.no)}</td>
     <td class="small nowrap">${dShort(r.created)}</td>
-    <td><b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}</div></td>
+    <td>${kindTag(r)}<b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}${isMemo(r) ? " · " + esc(r.category) : ""}</div></td>
     <td class="amt mono">${money(r.amount, r.currency)}</td>
     <td>${urg(r.urgency)}${r.dueDate ? `<div class="small muted nowrap">до ${ymd(r.dueDate)}</div>` : ""}</td>
     <td>${apprDots(r)}</td>
@@ -595,7 +612,7 @@ function renderRows(rows, route) {
     ${route !== "mine" ? `<td class="small">${esc(r.authorName)}</td>` : ""}
   </tr>`).join("")}</tbody></table></div>`;
   const cards = `<div class="cards">${rows.map((r) => `<a class="rc ${myTurn(r) ? "mine-turn" : ""}" href="#/req/${esc(r.id)}">
-    <div class="l1"><b>${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}</b></div>
+    <div class="l1"><b>${kindTag(r)}${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}</b></div>
     <div class="small muted">${no(r.no)} · ${esc(r.agent)} · ${dShort(r.created)}${route !== "mine" ? " · " + esc(r.authorName) : ""}</div>
     <div class="l2">${pill(r.status)} ${r.urgency !== "normal" ? urg(r.urgency) : ""} ${apprDots(r)}</div>
   </a>`).join("")}</div>`;
@@ -604,7 +621,7 @@ function renderRows(rows, route) {
 }
 
 // ---------- new / edit form ----------
-async function viewForm(view, editId) {
+async function viewForm(view, editId, kindArg) {
   let r = null;
   const [apprs] = await Promise.all([
     cache.approvers ? Promise.resolve(cache.approvers) : api("GET", "approvers").then((d) => (cache.approvers = d.approvers)),
@@ -614,18 +631,30 @@ async function viewForm(view, editId) {
   if (r) r.files.forEach((f) => files.push({ id: f.id, name: f.name, size: f.size, type: f.type, keep: true, status: "done" }));
   const chosen = new Set(r ? r.approvers.map((a) => a.login) : []);
   const v = (k, d = "") => esc(r ? r[k] ?? d : d);
+  const memo = r ? isMemo(r) : kindArg === "memo";
+  const exp0 = r?.expType || "transport";
+  const catOpts = (t, sel) => `<option value="">— выберите —</option>` + EXP_CATS[t].map((c) => `<option ${c === sel ? "selected" : ""}>${esc(c)}</option>`).join("");
 
   view.innerHTML = `
   <a class="back" href="${r ? "#/req/" + esc(r.id) : "#/mine"}">← Назад</a>
-  <div class="head" style="margin-top:8px"><h1>${r ? "Исправить заявку " + no(r.no) : "Новая заявка на оплату"}</h1></div>
+  <div class="head" style="margin-top:8px"><h1>${r ? (memo ? "Исправить служебную записку " : "Исправить заявку ") + no(r.no) : memo ? "Новая служебная записка" : "Новая заявка на оплату"}</h1>
+    ${r ? "" : `<div class="kindsw"><a href="#/new" class="${memo ? "" : "on"}">🧾 Счёт на оплату</a><a href="#/new/memo" class="${memo ? "on" : ""}">📝 Служебная записка</a></div>`}</div>
   ${r ? `<div class="note" style="margin-bottom:14px">После отправки все решения сбросятся и согласование начнётся заново.</div>` : ""}
   <form id="rf" class="grid2" style="align-items:start" novalidate>
     <div class="card pad stack">
-      <h2>1. Счёт</h2>
-      <div class="drop" id="drop">
-        <div style="font-size:30px">📄</div>
-        <p><b>Прикрепите скан или фото счёта</b></p>
-        <p class="small muted">PDF, JPG или PNG. Можно несколько страниц. Всего до 4 МБ, фото сожмутся сами.</p>
+      <h2>${memo ? "1. Служебная записка" : "1. Счёт"}</h2>
+      ${memo ? `<p class="small muted" style="margin-top:-6px">Заполните поля — сайт сам составит служебную записку в PDF. На ней появятся штампы согласующих и бухгалтерии.</p>
+      <div class="f" style="display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--muted)">Вид расхода
+        <div class="seg">${Object.entries(EXP_TYPES).map(([k, t]) => `<label><input type="radio" name="expType" value="${k}" ${exp0 === k ? "checked" : ""}><span>${EXP_ICON[k]} ${t}</span></label>`).join("")}</div>
+      </div>
+      <div class="grid2">
+        <label class="f">Статья расхода<select class="i" name="category" id="cat">${catOpts(exp0, r?.category)}</select></label>
+        <label class="f" id="refw" ${exp0 === "transport" ? "" : "hidden"}>Перевозка<input class="i" name="ref" value="${v("ref")}" placeholder="Клиент, № рейса, контейнера или вагона"></label>
+      </div>` : ""}
+      <div class="drop" id="drop" ${memo ? 'style="order:9"' : ""}>
+        <div style="font-size:30px">${memo ? "📎" : "📄"}</div>
+        <p><b>${memo ? "Приложения (необязательно)" : "Прикрепите скан или фото счёта"}</b></p>
+        <p class="small muted">${memo ? "Чеки, акты, счета, фото. PDF, JPG или PNG, всего до 4 МБ." : "PDF, JPG или PNG. Можно несколько страниц. Всего до 4 МБ, фото сожмутся сами."}</p>
         <div class="row" style="justify-content:center;margin-top:10px">
           <label class="btn dark">📎 Выбрать файл<input type="file" id="fi" accept="application/pdf,image/*" multiple hidden></label>
           <label class="btn">📷 Сфотографировать<input type="file" id="fc" accept="image/*" capture="environment" hidden></label>
@@ -633,8 +662,10 @@ async function viewForm(view, editId) {
         <div class="files" id="flist"></div>
       </div>
       <div class="grid2">
-        <label class="f">Клиент <span class="req"></span><input class="i" name="client" required value="${v("client")}" placeholder="Например: ТОО «Альфа»"></label>
-        <label class="f">Агент<input class="i" name="agent" required value="${v("agent")}" placeholder="Кому платим"></label>
+        ${memo ? `<label class="f">За что платим (кратко)<input class="i" name="client" required value="${v("client")}" placeholder="Например: простой контейнера в порту 3 дня"></label>
+        <label class="f">Получатель (кому платим)<input class="i" name="agent" required value="${v("agent")}" placeholder="Компания или ФИО"></label>`
+        : `<label class="f">Клиент<input class="i" name="client" required value="${v("client")}" placeholder="Например: ТОО «Альфа»"></label>
+        <label class="f">Агент<input class="i" name="agent" required value="${v("agent")}" placeholder="Кому платим"></label>`}
       </div>
       <label class="f">Сумма к оплате
         <div class="grid3"><input class="i mono" name="amount" inputmode="decimal" required value="${r ? esc(String(r.amount).replace(".", ",")) : ""}" placeholder="0,00">
@@ -644,7 +675,9 @@ async function viewForm(view, editId) {
         <div class="seg">${Object.entries(URG).map(([k, t]) => `<label class="su-${k}"><input type="radio" name="urgency" value="${k}" ${(r ? r.urgency : "normal") === k ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
       </div>
       <label class="f">Оплатить до (необязательно)<input class="i" type="date" name="dueDate" value="${v("dueDate")}"></label>
-      <label class="f">Назначение платежа / комментарий<textarea class="i" name="purpose" placeholder="За что платим, номер договора, контейнера, рейса…">${v("purpose")}</textarea></label>
+      ${memo ? `<label class="f">Обоснование<textarea class="i" name="purpose" style="min-height:110px" placeholder="Почему возник расход, кто виноват, можно ли вернуть деньги или перевыставить клиенту…">${v("purpose")}</textarea></label>
+      <label class="check" id="rebw" ${exp0 === "transport" ? "" : "hidden"}><input type="checkbox" name="rebill" value="1" ${r?.rebill ? "checked" : ""}><span><b>Перевыставить клиенту</b><div class="small muted">Расход потом выставим клиенту отдельным счётом</div></span></label>`
+      : `<label class="f">Назначение платежа / комментарий<textarea class="i" name="purpose" placeholder="За что платим, номер договора, контейнера, рейса…">${v("purpose")}</textarea></label>`}
     </div>
     <div class="stack">
       <div class="card pad stack">
@@ -695,6 +728,13 @@ async function viewForm(view, editId) {
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles([...e.dataTransfer.files]); };
   drawFiles();
 
+  document.querySelectorAll("input[name=expType]").forEach((x) => (x.onchange = () => {
+    const t = x.value;
+    $("#cat").innerHTML = catOpts(t, "");
+    $("#refw").hidden = t !== "transport";
+    $("#rebw").hidden = t !== "transport";
+  }));
+
   const drawChips = () => {
     const sel = $$("#plist input:checked").map((i) => apprs.find((a) => a.login === i.value));
     $("#chips").innerHTML = sel.length ? sel.map((a) => `<span class="chip">${esc(a.name)}<button type="button" data-un="${esc(a.login)}" aria-label="Убрать">×</button></span>`).join("") : '<span class="small faint">Никто не выбран</span>';
@@ -714,19 +754,27 @@ async function viewForm(view, editId) {
     try {
       if (files.some((f) => f.status === "up")) throw new Error("Дождитесь загрузки файлов.");
       const good = files.filter((f) => f.status === "done");
-      if (!good.length) throw new Error("Прикрепите скан или фото счёта.");
-      if (!fd.client.trim()) throw new Error("Укажите клиента.");
-      if (!fd.agent.trim()) throw new Error("Укажите агента.");
+      if (memo) {
+        if (!fd.category) throw new Error("Выберите статью расхода.");
+        if (fd.expType === "transport" && !String(fd.ref || "").trim()) throw new Error("Укажите перевозку: клиент, рейс, контейнер или вагон.");
+        if (!fd.client.trim()) throw new Error("Укажите, за что платим.");
+        if (!fd.agent.trim()) throw new Error("Укажите получателя.");
+      } else {
+        if (!good.length) throw new Error("Прикрепите скан или фото счёта.");
+        if (!fd.client.trim()) throw new Error("Укажите клиента.");
+        if (!fd.agent.trim()) throw new Error("Укажите агента.");
+      }
       if (!(parseFloat(String(fd.amount).replace(/\s/g, "").replace(",", ".")) > 0)) throw new Error("Укажите сумму.");
+      if (memo && !String(fd.purpose || "").trim()) throw new Error("Напишите обоснование: почему возник расход.");
       if (!approvers.length) throw new Error("Выберите, кто согласует.");
-      const body = { ...fd, approvers };
+      const body = { ...fd, approvers, kind: memo ? "memo" : "invoice" };
       if (r) { body.keepFiles = good.filter((f) => f.keep).map((f) => f.id); body.files = good.filter((f) => !f.keep).map((f) => f.id); }
       else body.files = good.map((f) => f.id);
       busy($("#sendbtn"), async () => {
         try {
           const d = await api("POST", r ? "req/" + r.id + "/resubmit" : "req", body);
           cache.requests = null;
-          toast(r ? "Отправлено заново" : "Заявка " + no(d.request.no) + " отправлена на согласование");
+          toast(r ? "Отправлено заново" : (memo ? "Служебная записка " : "Заявка ") + no(d.request.no) + " отправлена на согласование");
           location.hash = "#/req/" + d.request.id;
         } catch (ex) { showErr(err, ex); }
       });
@@ -781,14 +829,15 @@ async function viewDetail(view, id, seq) {
   const canEdit = (isAuthor || me.admin) && ["pending", "rejected", "cancelled"].includes(r.status);
   const canCancel = (isAuthor || me.admin) && ["pending", "rejected", "approved"].includes(r.status);
   const done = r.approvers.filter((a) => a.status === "approved").length;
-  const fname = "Счёт_" + String(r.no).padStart(4, "0") + ".pdf";
+  const memo = isMemo(r);
+  const fname = (memo ? "Служебная_записка_" : "Счёт_") + String(r.no).padStart(4, "0") + ".pdf";
 
   view.innerHTML = `
   <div class="row no-print" style="margin-bottom:10px"><a class="back" href="javascript:history.length>1?history.back():location.hash='#/'">← Назад</a></div>
   <div class="detail">
     <div class="card viewer">
       <div class="vh">
-        <b style="flex:1">Документ со штампами</b>
+        <b style="flex:1">${memo ? "Служебная записка со штампами" : "Документ со штампами"}</b>
         <button class="btn sm" id="open">↗ Открыть</button>
         <button class="btn sm" id="dl">⬇ Скачать PDF</button>
       </div>
@@ -800,11 +849,18 @@ async function viewDetail(view, id, seq) {
         ${r.archived ? `<div class="note">📦 Сканы выгружены в архив и удалены с сайта ${dt(r.archived.at)} (${esc(r.archived.name)}).</div>` : ""}
         <div><div class="amount-big mono">${money(r.amount, r.currency)}</div><div class="row" style="margin-top:6px">${urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
         <dl class="kv">
-          <dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
+          ${memo ? `<dt>Документ</dt><dd>${kindTag(r)}Служебная записка</dd>
+          <dt>Вид расхода</dt><dd>${EXP_ICON[r.expType] || ""} ${esc(EXP_TYPES[r.expType] || "")}</dd>
+          <dt>Статья</dt><dd>${esc(r.category)}</dd>
+          ${r.expType === "transport" ? `<dt>Перевозка</dt><dd>${esc(r.ref)}</dd><dt>Перевыставить</dt><dd>${r.rebill ? "<b>Да</b>, клиенту" : "Нет"}</dd>` : ""}
+          <dt>За что платим</dt><dd><b>${esc(r.client)}</b></dd>
+          <dt>Получатель</dt><dd><b>${esc(r.agent)}</b></dd>
+          <dt>Обоснование</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>`
+          : `<dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Агент</dt><dd><b>${esc(r.agent)}</b></dd>
-          ${r.purpose ? `<dt>Назначение</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>` : ""}
+          ${r.purpose ? `<dt>Назначение</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>` : ""}`}
           <dt>Инициатор</dt><dd>${esc(r.authorName)}${r.authorPosition ? `<div class="small muted">${esc(r.authorPosition)}</div>` : ""}</dd>
-          <dt>Файлы</dt><dd class="linklist">${r.files.map((f) => `<button data-f="${esc(f.id)}" data-n="${esc(f.name)}">${esc(f.name)}</button>`).join("")}</dd>
+          <dt>${memo ? "Приложения" : "Файлы"}</dt><dd class="linklist">${r.files.length ? r.files.map((f) => `<button data-f="${esc(f.id)}" data-n="${esc(f.name)}">${esc(f.name)}</button>`).join("") : '<span class="faint">нет</span>'}</dd>
         </dl>
       </div>
 
@@ -828,7 +884,7 @@ async function viewDetail(view, id, seq) {
         <button class="btn ok lg" id="paybtn">💳 Отметить «Оплачено»</button>
       </div>` : ""}
 
-      ${r.status === "rejected" && isAuthor ? `<div class="card pad stack action"><b>Счёт отклонён.</b><p class="small">Посмотрите причину ниже, исправьте и отправьте заново.</p><a class="btn primary" href="#/edit/${esc(r.id)}">Исправить и отправить заново</a></div>` : ""}
+      ${r.status === "rejected" && isAuthor ? `<div class="card pad stack action"><b>${memo ? "Служебная записка отклонена." : "Счёт отклонён."}</b><p class="small">Посмотрите причину ниже, исправьте и отправьте заново.</p><a class="btn primary" href="#/edit/${esc(r.id)}">Исправить и отправить заново</a></div>` : ""}
 
       <div class="card pad">
         <div class="row" style="justify-content:space-between;margin-bottom:4px"><h2>Согласование</h2><span class="small muted">${done} из ${r.approvers.length}${r.round > 1 ? " · попытка " + r.round : ""}</span></div>
@@ -1015,6 +1071,16 @@ function viewReport(view) {
   open.forEach((r) => { (ag[r.agent] ||= []).push(r); });
   const agents = Object.entries(ag).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], "ru")).slice(0, 8);
 
+  const memos = all.filter((r) => isMemo(r));
+  const memoRow = (t) => {
+    const op = memos.filter((r) => r.expType === t && (r.status === "approved" || r.status === "pending"));
+    const pm = memos.filter((r) => r.expType === t && r.status === "paid" && r.paidAt >= monthStart);
+    return `<div class="mrow"><span class="mid"><b>${EXP_ICON[t]} ${EXP_TYPES[t]}</b><span class="small muted">Открытые: ${op.length} шт.</span></span><span class="right">${sums(op)}</span></div>
+      <div class="mrow" style="padding-top:0"><span class="mid"><span class="small muted">Оплачено за месяц: ${pm.length} шт.</span></span><span class="right small">${sums(pm)}</span></div>`;
+  };
+  const cats = {};
+  memos.filter((r) => r.status === "paid" && r.paidAt >= monthStart).forEach((r) => { (cats[r.category] ||= []).push(r); });
+  const topCats = Object.entries(cats).sort((a, b) => b[1].length - a[1].length).slice(0, 6);
   const kpi = (title, list, note, cls = "") => `<div class="kpi ${cls}"><div class="small muted">${title}</div><div class="kv2">${sums(list)}</div><div class="small faint">${note}</div></div>`;
   const plural = (n) => n + " " + (n % 10 === 1 && n % 100 !== 11 ? "счёт" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "счёта" : "счетов");
 
@@ -1045,11 +1111,17 @@ function viewReport(view) {
         <span class="cbar"><i style="width:${(d.list.length / maxN) * 100}%"></i><em>${d.list.length || ""}</em></span>
         <span class="csum">${d.list.length ? sums(d.list) : '<div class="faint">—</div>'}</span></div>`).join("")}</div>
     </div>
-    <div class="card pad stack"><h2>По агентам</h2><p class="small muted">Открытые счета: ждут оплаты и на согласовании.</p>
+    <div class="card pad stack"><h2>По агентам и получателям</h2><p class="small muted">Открытые счета: ждут оплаты и на согласовании.</p>
       ${agents.length ? `<div class="mini">${agents.map(([a, l]) => `<div class="mrow"><span class="mid"><b>${esc(a)}</b><span class="small muted">${plural(l.length)}</span></span><span class="right">${sums(l)}</span></div>`).join("")}</div>` : '<div class="small faint">Открытых счетов нет.</div>'}
       <div class="tot"><span class="small muted">Оплачено за неделю (${plural(paidWeek.length)})</span>${sums(paidWeek)}</div>
       <div class="tot"><span class="small muted">Оплачено за месяц (${plural(paidMonth.length)})</span>${sums(paidMonth)}</div>
     </div>
+  </div>
+  <div class="rgrid">
+    <div class="card pad stack"><h2>📝 Служебные записки</h2><p class="small muted">Доп. расходы по перевозкам и административные расходы.</p>
+      <div class="mini">${memoRow("transport")}${memoRow("admin")}</div></div>
+    <div class="card pad stack"><h2>Статьи расходов за месяц</h2><p class="small muted">Оплаченные служебные записки по статьям.</p>
+      ${topCats.length ? `<div class="mini">${topCats.map(([c, l]) => `<div class="mrow"><span class="mid"><b>${esc(c)}</b><span class="small muted">${l.length} шт.</span></span><span class="right">${sums(l)}</span></div>`).join("")}</div>` : '<div class="small faint">В этом месяце оплаченных служебных записок нет.</div>'}</div>
   </div>`;
   $("#prt").onclick = () => window.print();
 }
@@ -1156,9 +1228,9 @@ function viewExport(view) {
     let done = 0;
     const one = async (s) => {
       const { request: r } = await api("GET", "req/" + s.id);
-      const dir = folder + "/" + String(r.no).padStart(4, "0") + "_" + safeName(r.client) + "_" + safeName(r.agent) + "/";
+      const dir = folder + "/" + String(r.no).padStart(4, "0") + (isMemo(r) ? "_СЗ" : "") + "_" + safeName(r.client) + "_" + safeName(r.agent) + "/";
       try {
-        entries.push({ name: dir + "Счёт_" + String(r.no).padStart(4, "0") + "_со_штампами.pdf", data: new Uint8Array(await (await fetchBlob("req/" + r.id + "/doc")).arrayBuffer()) });
+        entries.push({ name: dir + (isMemo(r) ? "Служебная_записка_" : "Счёт_") + String(r.no).padStart(4, "0") + "_со_штампами.pdf", data: new Uint8Array(await (await fetchBlob("req/" + r.id + "/doc")).arrayBuffer()) });
         for (const f of r.payment?.files || []) entries.push({ name: dir + "Платёжка_" + safeName(f.name), data: new Uint8Array(await (await fetchBlob("req/" + r.id + "/file/" + f.id)).arrayBuffer()) });
         exported.push(r.id);
       } catch (x) { failed.push(no(r.no) + ": " + x.message); }
@@ -1170,8 +1242,8 @@ function viewExport(view) {
       for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map(one));
       rows.sort((a, b) => a.no - b.no);
       const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-      const csv = "﻿" + [["№", "Создан", "Клиент", "Агент", "Сумма", "Валюта", "Срочность", "Назначение", "Инициатор", "Согласовали", "Оплатил(а)", "Дата оплаты", "Комментарий к оплате", "Статус"].map(q).join(";"),
-        ...rows.map((r) => [r.no, dt(r.created), r.client, r.agent, String(r.amount).replace(".", ","), r.currency, URG[r.urgency], r.purpose, r.authorName,
+      const csv = "﻿" + [["№", "Документ", "Вид расхода", "Статья", "Перевозка", "Перевыставить", "Создан", "Клиент / за что", "Агент / получатель", "Сумма", "Валюта", "Срочность", "Назначение", "Инициатор", "Согласовали", "Оплатил(а)", "Дата оплаты", "Комментарий к оплате", "Статус"].map(q).join(";"),
+        ...rows.map((r) => [r.no, isMemo(r) ? "Служебная записка" : "Счёт", EXP_TYPES[r.expType] || "", r.category || "", r.ref || "", isMemo(r) && r.expType === "transport" ? (r.rebill ? "да" : "нет") : "", dt(r.created), r.client, r.agent, String(r.amount).replace(".", ","), r.currency, URG[r.urgency], r.purpose, r.authorName,
           r.approvers.map((a) => a.name + " (" + ({ approved: "согласовано", rejected: "отклонено", pending: "ждёт" }[a.status]) + (a.at ? " " + dt(a.at) : "") + ")").join(", "),
           r.payment?.name || "", r.payment ? dt(r.payment.at) : "", r.payment?.comment || "", STATUS[r.status]].map(q).join(";"))].join("\r\n");
       entries.push({ name: folder + "/Реестр.csv", data: new TextEncoder().encode(csv) });
