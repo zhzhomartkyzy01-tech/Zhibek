@@ -4,12 +4,15 @@
 //          req/<id>        — заявка (счёт): поля, файлы, согласующие, история, оплата
 //          files/<id>      — файл (скан счёта или платёжка), метаданные: имя, тип, владелец
 //          meta/counter    — сквозной номер заявок
+//          ar/<id>         — дебиторка: счёт, выставленный клиенту, условия оплаты, АВР, поступления
+//          meta/arcounter  — номер счетов клиентам;  meta/cash — остаток денег на счетах (для прогноза)
 //
 // Роли: admin (раздаёт логины и пароли), approver (можно выбрать согласующим),
 //       accountant (бухгалтерия: видит все заявки и отмечает оплату). Создавать заявки может каждый.
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import { buildStamped, checkPdf, EXP_TYPES, EXP_CATS } from "../../lib/pdf.mjs";
+import { arCalc, TERMS } from "../../lib/ar.mjs";
 
 const LOGIN_RE = /^[a-z0-9._-]{3,32}$/;
 const ID_RE = /^[a-z0-9]{10,40}$/;
@@ -89,13 +92,13 @@ async function mutate(st, key, fn) {
   }
   throw new HttpError(409, "busy", "Заявку одновременно меняют другие. Попробуйте ещё раз.");
 }
-async function nextNo(st) {
+async function nextNo(st, key = "meta/counter") {
   for (let i = 0; i < 20; i++) {
-    const cur = await st.getWithMetadata("meta/counter", { type: "json" });
+    const cur = await st.getWithMetadata(key, { type: "json" });
     const n = (cur?.data?.n || 0) + 1;
     const w = cur
-      ? await st.setJSON("meta/counter", { n }, { onlyIfMatch: cur.etag })
-      : await st.setJSON("meta/counter", { n }, { onlyIfNew: true });
+      ? await st.setJSON(key, { n }, { onlyIfMatch: cur.etag })
+      : await st.setJSON(key, { n }, { onlyIfNew: true });
     if (w?.modified !== false) return n;
     await new Promise((r) => setTimeout(r, 30 + Math.random() * 100));
   }
@@ -117,8 +120,8 @@ function validPw(pw) {
   if (String(pw).length > 200) bad("Слишком длинный пароль.");
 }
 
-async function readAllReqs(st) {
-  const { blobs } = await st.list({ prefix: "req/" });
+async function readAllReqs(st, prefix = "req/") {
+  const { blobs } = await st.list({ prefix });
   const out = [];
   for (let i = 0; i < blobs.length; i += 40) {
     const part = await Promise.all(blobs.slice(i, i + 40).map((b) => st.get(b.key, { type: "json" })));
@@ -126,6 +129,45 @@ async function readAllReqs(st) {
   }
   return out;
 }
+// ---- дебиторка ----
+const TZ = process.env.TIME_ZONE || "Asia/Almaty";
+const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// Руководители (согласующие), бухгалтерия и администратор видят всех клиентов; ответственный — только своих.
+const seesAllAR = (u) => u.admin || u.accountant || u.approver;
+const canSeeAR = (u, r) => seesAllAR(u) || r.owner === u.login;
+const intIn = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+function readAR(b) {
+  const client = clean(b.client, 200), invNo = clean(b.invNo, 60), service = clean(b.service, 500), note = clean(b.note, 1000);
+  if (!client) bad("Укажите клиента.");
+  if (!invNo) bad("Укажите номер счёта из 1С.");
+  if (!DATE_RE.test(String(b.invDate || ""))) bad("Укажите дату счёта.");
+  const amount = Math.round(Number(String(b.amount ?? "").replace(/\s/g, "").replace(",", ".")) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e13) bad("Укажите сумму больше нуля.");
+  const terms = TERMS[b.terms] ? b.terms : "post";
+  return {
+    client, invNo, invDate: b.invDate, amount, service, note,
+    currency: CURRENCIES.includes(b.currency) ? b.currency : "KZT",
+    terms,
+    prepayPct: terms === "prepay" ? 100 : terms === "split" ? intIn(b.prepayPct, 5, 95, 50) : 0,
+    prepayDays: intIn(b.prepayDays, 0, 90, 3),
+    postDays: intIn(b.postDays, 0, 365, 30),
+    postFrom: b.postFrom === "invoice" ? "invoice" : "avr",
+    avrDate: DATE_RE.test(String(b.avrDate || "")) ? b.avrDate : "",
+  };
+}
+const arSummary = (r, today) => {
+  const c = arCalc(r, today);
+  return {
+    id: r.id, no: r.no, client: r.client, invNo: r.invNo, invDate: r.invDate, amount: r.amount, currency: r.currency,
+    service: r.service, terms: r.terms, prepayPct: r.prepayPct, prepayDays: r.prepayDays, postDays: r.postDays, postFrom: r.postFrom,
+    avrDate: r.avrDate, owner: r.owner, ownerName: r.ownerName, created: r.created, updated: r.updated, cancelled: !!r.cancelled,
+    lastPay: (r.payments || []).reduce((m, p) => (p.date > m ? p.date : m), ""),
+    payments: (r.payments || []).map((p) => ({ date: p.date, amount: p.amount })),
+    ...c,
+  };
+};
+
 const canSee = (u, r) => u.admin || u.accountant || r.author === u.login || (r.approvers || []).some((a) => a.login === u.login);
 const summary = (r) => ({
   id: r.id, no: r.no, client: r.client, agent: r.agent, amount: r.amount, currency: r.currency,
@@ -472,6 +514,134 @@ export default async (req) => {
         return json({ ok: true });
       }
       return fail(404, "not_found", "Нет такого адреса.");
+    }
+
+    // ---------- дебиторка ----------
+    if (path === "people" && m === "GET") {
+      if (!seesAllAR(me)) return fail(403, "forbidden", "Нет доступа.");
+      const list = (await allUsers(st)).filter((u) => !u.blocked).map((u) => ({ login: u.login, name: u.name, position: u.position || "" }))
+        .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      return json({ people: list });
+    }
+    if (path === "cash" && m === "GET") {
+      if (!seesAllAR(me)) return fail(403, "forbidden", "Нет доступа.");
+      return json({ cash: (await st.get("meta/cash", { type: "json" })) || null });
+    }
+    if (path === "cash" && m === "POST") {
+      if (!me.accountant && !me.admin) return fail(403, "forbidden", "Остаток указывает бухгалтерия.");
+      const bal = {};
+      for (const c of CURRENCIES) {
+        const v = String(body[c] ?? "").replace(/\s/g, "").replace(",", ".");
+        if (v !== "") { const n = Math.round(Number(v) * 100) / 100; if (!Number.isFinite(n)) bad("Неверная сумма."); bal[c] = n; }
+      }
+      const cash = { bal, at: Date.now(), by: me.login, name: me.name };
+      await st.setJSON("meta/cash", cash);
+      return json({ cash });
+    }
+    if (path === "ar" && m === "GET") {
+      const today = todayIso();
+      const list = (await readAllReqs(st, "ar/")).filter((r) => canSeeAR(me, r)).map((r) => arSummary(r, today));
+      list.sort((a, b) => b.created - a.created);
+      return json({ items: list, today, all: seesAllAR(me) });
+    }
+    if (path === "ar" && m === "POST") {
+      const f = readAR(body);
+      let owner = me;
+      if (body.owner && norm(body.owner) !== me.login) {
+        if (!me.admin && !me.accountant) bad("Ответственного может выбрать только бухгалтерия или администратор.");
+        const l = norm(body.owner);
+        owner = LOGIN_RE.test(l) ? await st.get("users/" + l, { type: "json" }) : null;
+        if (!owner) bad("Нет такого сотрудника.");
+      }
+      const files = Array.isArray(body.files) && body.files.length ? await takeFiles(st, me, body.files) : [];
+      const r = {
+        id: newId(), no: await nextNo(st, "meta/arcounter"), ...f, files, avrFiles: [], payments: [],
+        owner: owner.login, ownerName: owner.name, author: me.login, history: [], created: Date.now(),
+      };
+      log(r, me, "ar_created", "Счёт клиенту № " + f.invNo + (owner.login !== me.login ? ", ответственный: " + owner.name : ""));
+      await st.setJSON("ar/" + r.id, r, { onlyIfNew: true });
+      return json({ item: r });
+    }
+    if (parts[0] === "ar" && parts[1]) {
+      const id = parts[1];
+      if (!ID_RE.test(id)) return fail(404, "not_found", "Счёт не найден.");
+      const key = "ar/" + id, action = parts[2] || "";
+      const load = async () => {
+        const r = await st.get(key, { type: "json" });
+        if (!r || !canSeeAR(me, r)) throw new HttpError(404, "not_found", "Счёт не найден.");
+        return r;
+      };
+      const isOwner = (r) => r.owner === me.login || me.admin;
+      const isBuh = me.accountant || me.admin;
+      if (m === "GET" && !action) {
+        const r = await load();
+        return json({ item: { ...r, calc: arCalc(r, todayIso()) } });
+      }
+      if (m === "GET" && action === "file" && parts[3]) {
+        const r = await load();
+        const f = [...(r.files || []), ...(r.avrFiles || []), ...(r.payments || []).flatMap((p) => p.files || [])].find((x) => x.id === parts[3]);
+        if (!f) return fail(404, "not_found", "Файл не найден.");
+        return sendFile(st, f, !url.searchParams.has("dl"));
+      }
+      if (m !== "POST") return fail(404, "not_found", "Нет такого адреса.");
+      await load();
+      const add = Array.isArray(body.files) && body.files.length ? await takeFiles(st, me, body.files) : [];
+      let r;
+      if (action === "update") {
+        const f = readAR(body);
+        r = await mutate(st, key, (r) => {
+          if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Изменить может ответственный или бухгалтерия.");
+          Object.assign(r, f);
+          if (add.length) r.files = [...(r.files || []), ...add];
+          log(r, me, "ar_edited", clean(body.why, 300));
+        });
+      } else if (action === "avr") {
+        const d = String(body.avrDate || "");
+        if (!DATE_RE.test(d)) bad("Укажите дату АВР.");
+        r = await mutate(st, key, (r) => {
+          if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Дату АВР указывает ответственный или бухгалтерия.");
+          r.avrDate = d;
+          if (add.length) r.avrFiles = [...(r.avrFiles || []), ...add];
+          log(r, me, "ar_avr", "АВР подписан " + d.split("-").reverse().join("."));
+        });
+      } else if (action === "pay") {
+        if (!isBuh) return fail(403, "forbidden", "Поступления отмечает бухгалтерия.");
+        const d = String(body.date || "");
+        if (!DATE_RE.test(d)) bad("Укажите дату поступления.");
+        const amount = Math.round(Number(String(body.amount ?? "").replace(/\s/g, "").replace(",", ".")) * 100) / 100;
+        if (!Number.isFinite(amount) || amount <= 0) bad("Укажите сумму поступления.");
+        r = await mutate(st, key, (r) => {
+          if (r.cancelled) bad("Счёт отменён.");
+          r.payments = r.payments || [];
+          r.payments.push({ id: newId(), date: d, amount, comment: clean(body.comment, 500), files: add, by: me.login, name: me.name, at: Date.now() });
+          log(r, me, "ar_paid", amount.toLocaleString("ru-RU") + " " + r.currency + " от " + d.split("-").reverse().join(".") + (body.comment ? ". " + clean(body.comment, 500) : ""));
+        });
+      } else if (action === "unpay") {
+        if (!isBuh) return fail(403, "forbidden", "Поступления отмечает бухгалтерия.");
+        r = await mutate(st, key, (r) => {
+          const p = (r.payments || []).find((x) => x.id === body.pid);
+          if (!p) bad("Поступление не найдено.");
+          r.payments = r.payments.filter((x) => x !== p);
+          log(r, me, "ar_unpaid", "Удалено поступление " + p.amount.toLocaleString("ru-RU") + " " + r.currency + " от " + p.date.split("-").reverse().join("."));
+        });
+      } else if (action === "comment") {
+        const text = clean(body.text, 2000);
+        if (!text) bad("Пустой комментарий.");
+        r = await mutate(st, key, (r) => { log(r, me, "comment", text); });
+      } else if (action === "cancel") {
+        r = await mutate(st, key, (r) => {
+          if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Отменить может ответственный или бухгалтерия.");
+          r.cancelled = !r.cancelled;
+          log(r, me, r.cancelled ? "ar_cancelled" : "ar_restored", clean(body.comment, 500));
+        });
+      } else if (action === "delete") {
+        if (!me.admin) return fail(403, "forbidden", "Удалить может только администратор.");
+        const cur = await st.get(key, { type: "json" });
+        for (const f of [...(cur.files || []), ...(cur.avrFiles || []), ...(cur.payments || []).flatMap((p) => p.files || [])]) await st.delete("files/" + f.id);
+        await st.delete(key);
+        return json({ ok: true });
+      } else return fail(404, "not_found", "Нет такого адреса.");
+      return json({ item: { ...r, calc: arCalc(r, todayIso()) } });
     }
 
     if (path.startsWith("admin/")) {

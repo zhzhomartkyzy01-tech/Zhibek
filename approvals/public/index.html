@@ -253,7 +253,7 @@ a.mrow:hover{background:#fafcfb}
 .cbar em{position:relative;font-style:normal;font-size:12px;font-weight:700;padding-left:8px;line-height:22px}
 .csum{text-align:right;font-weight:700;font-size:13px}
 @media (max-width:980px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rgrid{grid-template-columns:1fr}}
-@media (max-width:520px){.kpis{grid-template-columns:1fr}.crow{grid-template-columns:92px minmax(0,1fr) auto}}
+@media (max-width:520px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{padding:10px 12px}.kpi .kv2{font-size:15px}.crow{grid-template-columns:92px minmax(0,1fr) auto}}
 .langsw{display:inline-flex;border:1px solid var(--line-2);border-radius:999px;padding:2px;gap:2px;background:#fff;flex:none}
 .langsw button{border:0;background:none;font:inherit;font-size:12px;font-weight:700;letter-spacing:.04em;padding:5px 9px;border-radius:999px;color:var(--muted);cursor:pointer}
 .langsw button.on{background:var(--pine);color:#fff}
@@ -261,6 +261,22 @@ a.mrow:hover{background:#fafcfb}
 .langsw.dark button{color:#cfe0d8}
 .langsw.dark button.on{background:var(--gold);color:var(--pine)}
 .top-in .btn{white-space:nowrap}
+.prog{height:6px;background:var(--gray-bg);border-radius:4px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--green);border-radius:4px}
+.terms-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;line-height:2}
+.i.mini{width:58px;padding:6px 8px;text-align:center;display:inline-block}
+.sched{display:flex;flex-direction:column;gap:6px;background:var(--gray-bg);border-radius:10px;padding:10px 12px}
+.srow{display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:6px}
+.srow:last-child{border-bottom:0;padding-bottom:0}
+.srow>span.small{grid-column:1/-1;color:var(--muted)}
+.srow.done>span.small{color:var(--green)}
+.srow.late>span.small{color:var(--red);font-weight:700}
+.cbar{height:8px;background:var(--gray-bg);border-radius:4px;overflow:hidden;margin-bottom:4px;max-width:260px}
+.cbar i{display:block;height:100%;border-radius:4px}
+.cbar.in i{background:#3fa66a}.cbar.out i{background:#e0574b}
+.t.cf tr.neg td{background:#fff4f2}
+.mlbl{display:none}
+@media (max-width:520px){.t.cf thead{display:none}.t.cf,.t.cf tbody{display:block}.t.cf tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 8px;border-bottom:1px solid var(--line)}.t.cf td{display:block;border:0;padding:0;text-align:left}.t.cf td:first-child{grid-column:1/-1}.t.cf tr.neg{background:#fff4f2}.mlbl{display:block;font-size:11px;color:var(--muted);font-family:inherit;font-weight:400}}
 .kind{display:inline-block;background:#efe7ff;color:#5b3cc4;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.03em;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .kindsw{display:flex;gap:4px;background:#fff;border:1px solid var(--line-2);border-radius:12px;padding:4px;flex:none}
 .kindsw a{padding:8px 14px;border-radius:9px;text-decoration:none;color:var(--muted);font-weight:700;font-size:14px;white-space:nowrap}
@@ -284,7 +300,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const TOKEN_KEY = "appr_token";
 let token = localStorage.getItem(TOKEN_KEY);
 let me = null;
-let cache = { requests: null, approvers: null };
+let cache = { requests: null, approvers: null, ar: null };
 const CUR = { KZT: "₸", USD: "$", EUR: "€", RUB: "₽", CNY: "¥" };
 const STATUS = { pending: "На согласовании", rejected: "Отклонён", approved: "Согласован · к оплате", paid: "Оплачен", cancelled: "Отозван" };
 const URG = { normal: "Обычная", urgent: "Срочно", asap: "Очень срочно" };
@@ -333,7 +349,7 @@ async function api(method, path, body, opts = {}) {
   return data;
 }
 function logout(silent) {
-  token = null; me = null; cache = { requests: null, approvers: null };
+  token = null; me = null; cache = { requests: null, approvers: null, ar: null };
   localStorage.removeItem(TOKEN_KEY);
   if (!silent) location.hash = "";
   renderAuth();
@@ -435,7 +451,8 @@ function counts() {
   const inbox = list.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")).length;
   const pay = list.filter((r) => r.status === "approved").length;
   const fix = list.filter((r) => r.author === me.login && r.status === "rejected").length;
-  return { inbox, pay, fix };
+  const arOver = (cache.ar?.items || []).filter((r) => r.state === "overdue" && (me.accountant || r.owner === me.login)).length;
+  return { inbox, pay, fix, arOver };
 }
 function renderShell() {
   const c = counts();
@@ -443,9 +460,11 @@ function renderShell() {
   const tabs = [
     me.approver ? ["inbox", "На согласование", c.inbox] : null,
     ["mine", "Мои заявки", c.fix],
+    ["ar", "Дебиторка", c.arOver],
     isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
     (me.admin || me.accountant) ? ["all", "Все заявки", 0] : null,
     isBuh ? ["report", "Сводка", 0] : null,
+    (me.admin || me.accountant || me.approver) ? ["cash", "Денежный поток", 0] : null,
     me.admin ? ["export", "Архив", 0] : null,
     me.admin ? ["users", "Сотрудники", 0] : null,
   ].filter(Boolean);
@@ -512,6 +531,15 @@ async function router() {
     if (route === "edit") return viewForm(view, arg);
     if (route === "req") return viewDetail(view, arg, seq);
     if (route === "users" && me.admin) return viewUsers(view);
+    if (route === "arnew") return viewARForm(view, null);
+    if (route === "aredit") return viewARForm(view, arg);
+    if (route === "ard") return viewARDetail(view, arg, seq);
+    if (route === "ar" || (route === "cash" && (me.admin || me.accountant || me.approver))) {
+      await loadAR(true);
+      if (seq !== renderSeq) return;
+      refreshTabs();
+      return route === "ar" ? viewAR(view) : viewCash(view);
+    }
     if ((route === "report" && (me.accountant || me.admin)) || (route === "export" && me.admin)) {
       await loadRequests(true);
       if (seq !== renderSeq) return;
@@ -1381,6 +1409,413 @@ function userForm(u) {
   });
 }
 
+// ---------- дебиторка: счета клиентам и поступления ----------
+const nw = (n, a, b, c) => n + " " + (n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c);
+const nSch = (n) => nw(n, "счёт", "счёта", "счетов");
+const AR_STATE = { waiting: ["Ждём оплату", "approved"], partial: ["Частично оплачен", "pending"], overdue: ["Просрочен", "rejected"], avr: ["Ждём АВР", "cancelled"], paid: ["Оплачен", "paid"], cancelled: ["Отменён", "cancelled"] };
+const arPill = (st) => `<span class="pill s-${AR_STATE[st][1]}">${AR_STATE[st][0]}</span>`;
+const arNo = (n) => "Д-" + String(n || 0).padStart(4, "0");
+const sumsOf = (pairs) => sums(pairs.map(([currency, amount]) => ({ currency, amount })));
+const todayIso = () => isoDay(new Date());
+const addIso = (iso, n) => isoDay(addDays(new Date(iso + "T00:00:00"), n));
+function termsText(r) {
+  const from = r.postFrom === "invoice" ? "от даты счёта" : "после АВР";
+  if (r.terms === "prepay") return "Предоплата 100%";
+  if (r.terms === "split") return `${r.prepayPct}/${100 - r.prepayPct}, остаток ${r.postDays} дн. ${from}`;
+  return `Постоплата ${r.postDays} дн. ${from}`;
+}
+// Тот же расчёт, что на сервере (lib/ar.mjs): части оплаты, сроки, просрочка.
+function arCalc(r, today = todayIso()) {
+  const amt = r.amount, base = r.postFrom === "invoice" ? r.invDate : r.avrDate || null;
+  const fromTxt = r.postFrom === "invoice" ? "от даты счёта" : "после АВР";
+  let parts;
+  if (r.terms === "prepay") parts = [{ label: "Предоплата 100%", amount: amt, due: addIso(r.invDate, r.prepayDays) }];
+  else if (r.terms === "split") {
+    const a1 = Math.round(amt * r.prepayPct) / 100;
+    parts = [{ label: "Предоплата " + r.prepayPct + "%", amount: a1, due: addIso(r.invDate, r.prepayDays) },
+      { label: "Остаток " + (100 - r.prepayPct) + "% — " + r.postDays + " дн. " + fromTxt, amount: Math.round((amt - a1) * 100) / 100, due: base ? addIso(base, r.postDays) : null }];
+  } else parts = [{ label: "Постоплата — " + r.postDays + " дн. " + fromTxt, amount: amt, due: base ? addIso(base, r.postDays) : null }];
+  const paid = Math.round((r.payments || []).reduce((s, p) => s + p.amount, 0) * 100) / 100;
+  let rest = paid;
+  for (const p of parts) {
+    p.paid = Math.min(p.amount, Math.max(0, rest)); rest = Math.round((rest - p.paid) * 100) / 100;
+    p.left = Math.round((p.amount - p.paid) * 100) / 100;
+    p.overdue = p.left > 0.004 && p.due && p.due < today ? Math.round((Date.parse(today) - Date.parse(p.due)) / 864e5) : 0;
+  }
+  return { parts, paid, left: Math.max(0, Math.round((amt - paid) * 100) / 100) };
+}
+
+async function loadAR(force) {
+  if (!cache.ar || force) cache.ar = await api("GET", "ar");
+  return cache.ar;
+}
+const arListState = { sub: "open", q: "", owner: "" };
+
+function viewAR(view) {
+  const { items, all } = cache.ar;
+  const today = todayIso();
+  const mon = addDays(new Date(), -((new Date().getDay() + 6) % 7)), sun = isoDay(addDays(mon, 6));
+  const monthStart = today.slice(0, 8) + "01";
+  const open = items.filter((r) => !["paid", "cancelled"].includes(r.state));
+  const byOwner = arListState.owner ? (l) => l.filter((r) => r.owner === arListState.owner) : (l) => l;
+  const o = byOwner(open), mine = byOwner(items);
+  const kWait = o.map((r) => [r.currency, r.left]);
+  const kOver = o.filter((r) => r.overdueSum).map((r) => [r.currency, r.overdueSum]);
+  const kWeek = o.flatMap((r) => r.parts.filter((p) => p.left > 0 && p.due && p.due >= today && p.due <= sun).map((p) => [r.currency, p.left]));
+  const kGot = mine.flatMap((r) => r.payments.filter((p) => p.date >= monthStart).map((p) => [r.currency, p.amount]));
+  const owners = [...new Map(items.map((r) => [r.owner, r.ownerName])).entries()].sort((a, b) => a[1].localeCompare(b[1], "ru"));
+  const subs = [["open", "Ждём оплату"], ["overdue", "Просрочено"], ["avr", "Ждём АВР"], ["paid", "Оплачены"], ["all", "Все"]];
+  view.innerHTML = `
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Дебиторка</h1>
+    <p class="muted small">${all ? "Счета, выставленные клиентам, и оплаты от них. Вы видите всех клиентов." : "Счета, которые вы выставили своим клиентам, и оплаты от них."}</p></div>
+    <a class="btn primary" href="#/arnew">＋ Счёт клиенту</a></div>
+  <div class="kpis">
+    <div class="kpi"><div class="small muted">Ждём от клиентов</div><div class="kv2">${sumsOf(kWait)}</div><div class="small faint">не оплачено полностью: ${nSch(o.length)}</div></div>
+    <div class="kpi hot"><div class="small muted">Просрочено</div><div class="kv2">${sumsOf(kOver)}</div><div class="small faint">срок оплаты прошёл: ${nSch(kOver.length)}</div></div>
+    <div class="kpi"><div class="small muted">Должно прийти на этой неделе</div><div class="kv2">${sumsOf(kWeek)}</div><div class="small faint">по срокам оплаты до ${ymd(sun)}</div></div>
+    <div class="kpi ok"><div class="small muted">Получено в этом месяце</div><div class="kv2">${sumsOf(kGot)}</div><div class="small faint">${nw(kGot.length, "поступление", "поступления", "поступлений")}</div></div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <div class="toolbar">
+      <div class="seg" style="flex:none">${subs.map(([k, t]) => `<label><input type="radio" name="asub" value="${k}" ${k === arListState.sub ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
+      <input class="i" id="aq" type="search" placeholder="Поиск: клиент, № счёта, сумма" value="${esc(arListState.q)}">
+      ${all ? `<select class="i" id="aown" style="flex:0 1 220px"><option value="">Все ответственные</option>${owners.map(([l, n]) => `<option value="${esc(l)}" ${arListState.owner === l ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` : ""}
+      <span class="spacer"></span>
+      <button class="btn ghost sm" id="arref">⟳ Обновить</button>
+    </div>
+    <div id="arbody"></div>
+  </div>`;
+  const draw = () => {
+    const q = arListState.q.trim().toLowerCase(), s = arListState.sub;
+    let rows = byOwner(items).filter((r) => s === "all" ? true : s === "open" ? !["paid", "cancelled"].includes(r.state) : s === "overdue" ? r.state === "overdue" : s === "avr" ? r.waitAvr && !["paid", "cancelled"].includes(r.state) : r.state === "paid");
+    if (q) rows = rows.filter((r) => [r.client, r.invNo, arNo(r.no), r.ownerName, String(r.amount), money(r.amount, r.currency)].join(" ").toLowerCase().includes(q));
+    if (s === "open" || s === "overdue") rows.sort((a, b) => (b.overdueDays - a.overdueDays) || String(a.nextDue || "9").localeCompare(String(b.nextDue || "9")));
+    const due = (r) => r.state === "paid" ? `<span class="small muted">оплачен ${ymd(r.lastPay)}</span>` : r.state === "cancelled" ? "" : r.overdueDays ? `<b style="color:var(--red)">просрочка ${r.overdueDays} дн.</b><div class="small muted">${money(r.overdueSum, r.currency)}</div>` : r.nextDue ? `до ${ymd(r.nextDue)}` : `<span class="small muted">ждём АВР</span>`;
+    $("#arbody").innerHTML = rows.length ? `<div class="tbl"><table class="t"><thead><tr><th>№</th><th>Клиент / счёт 1С</th><th style="text-align:right">Сумма</th><th>Оплачено</th><th>Условия</th><th>Срок</th><th>Статус</th>${all ? "<th>Ответственный</th>" : ""}</tr></thead><tbody>
+      ${rows.map((r) => `<tr data-ar="${esc(r.id)}">
+        <td class="num">${arNo(r.no)}</td>
+        <td><b>${esc(r.client)}</b><div class="small muted">счёт № ${esc(r.invNo)} от ${ymd(r.invDate)}</div></td>
+        <td class="amt mono">${money(r.amount, r.currency)}</td>
+        <td style="min-width:120px"><div class="prog"><i style="width:${Math.min(100, (r.paid / r.amount) * 100)}%"></i></div><div class="small muted nowrap">${r.left > 0 ? "остаток " + money(r.left, r.currency) : "полностью"}</div></td>
+        <td class="small">${esc(termsText(r))}</td>
+        <td class="small nowrap">${due(r)}</td>
+        <td>${arPill(r.state)}</td>
+        ${all ? `<td class="small">${esc(r.ownerName)}</td>` : ""}
+      </tr>`).join("")}</tbody></table></div>
+      <div class="cards">${rows.map((r) => `<a class="rc" href="#/ard/${esc(r.id)}"><div class="l1"><b>${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}</b></div>
+        <div class="small muted">${arNo(r.no)} · счёт № ${esc(r.invNo)} от ${ymd(r.invDate)}${all ? " · " + esc(r.ownerName) : ""}</div>
+        <div class="prog" style="margin:6px 0"><i style="width:${Math.min(100, (r.paid / r.amount) * 100)}%"></i></div>
+        <div class="l2">${arPill(r.state)} <span class="small">${due(r)}</span></div></a>`).join("")}</div>`
+      : `<div class="empty"><div class="big">📭</div>${q ? "Ничего не найдено." : s === "overdue" ? "Просроченных счетов нет 👍" : 'Счетов пока нет. <a href="#/arnew">Добавить счёт клиенту</a>'}</div>`;
+    $$("tr[data-ar]").forEach((tr) => (tr.onclick = () => (location.hash = "#/ard/" + tr.dataset.ar)));
+  };
+  draw();
+  $$("input[name=asub]").forEach((x) => (x.onchange = () => { arListState.sub = x.value; draw(); }));
+  $("#aq").oninput = (e) => { arListState.q = e.target.value; draw(); };
+  if ($("#aown")) $("#aown").onchange = (e) => { arListState.owner = e.target.value; viewAR(view); };
+  $("#arref").onclick = (e) => busy(e.currentTarget, async () => { await loadAR(true); viewAR(view); });
+}
+
+async function viewARForm(view, id) {
+  let r = null;
+  if (id) r = (await api("GET", "ar/" + id)).item;
+  const { items } = await loadAR();
+  const canOwner = me.admin || me.accountant;
+  const people = canOwner ? (await api("GET", "people")).people : [];
+  const clients = [...new Set(items.map((x) => x.client))].sort((a, b) => a.localeCompare(b, "ru"));
+  const v = (k, d = "") => esc(r ? r[k] ?? d : d);
+  const files = [];
+  view.innerHTML = `
+  <a class="back" href="${r ? "#/ard/" + esc(r.id) : "#/ar"}">← Назад</a>
+  <div class="head" style="margin-top:8px"><h1>${r ? "Изменить счёт " + arNo(r.no) : "Счёт клиенту"}</h1></div>
+  <p class="muted small" style="margin:-6px 0 14px">Счёт выставляется в 1С как обычно. Здесь вы фиксируете его и условия оплаты — сайт сам посчитает, когда клиент должен заплатить, и покажет бухгалтерии.</p>
+  <form id="af" class="grid2" style="align-items:start" novalidate>
+    <div class="card pad stack">
+      <h2>1. Счёт</h2>
+      <label class="f">Клиент<input class="i" name="client" list="clist" value="${v("client")}" placeholder="Например: ТОО «Альфа»" autocomplete="off"><datalist id="clist">${clients.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
+      <div class="grid2">
+        <label class="f">№ счёта в 1С<input class="i" name="invNo" value="${v("invNo")}" placeholder="Например: 245"></label>
+        <label class="f">Дата счёта<input class="i" type="date" name="invDate" value="${r ? esc(r.invDate) : todayIso()}"></label>
+      </div>
+      <label class="f">Сумма счёта
+        <div class="grid3"><input class="i mono" name="amount" inputmode="decimal" value="${r ? esc(String(r.amount).replace(".", ",")) : ""}" placeholder="0,00">
+        <select class="i" name="currency">${Object.keys(CUR).map((c) => `<option ${(r ? r.currency : "KZT") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+      </label>
+      <label class="f">За что (перевозка, маршрут, № контейнера)<input class="i" name="service" value="${v("service")}" placeholder="Например: Шанхай — Алматы, 2×40HC"></label>
+      ${canOwner ? `<label class="f">Ответственный<select class="i" name="owner">${people.map((p) => `<option value="${esc(p.login)}" ${(r ? r.owner : me.login) === p.login ? "selected" : ""}>${esc(p.name)}${p.position ? " — " + esc(p.position) : ""}</option>`).join("")}</select></label>` : ""}
+      <div class="drop" id="adrop" style="padding:12px">
+        <p class="small muted" style="margin-bottom:8px">Скан счёта с печатью и подписью (необязательно)</p>
+        <label class="btn dark sm">📎 Прикрепить скан<input type="file" id="afi" accept="application/pdf,image/*" multiple hidden></label>
+        <div class="files" id="aflist"></div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card pad stack">
+        <h2>2. Условия оплаты</h2>
+        <div class="seg">${Object.entries({ prepay: "Предоплата 100%", split: "Частичная предоплата", post: "Постоплата" }).map(([k, t]) => `<label><input type="radio" name="terms" value="${k}" ${(r ? r.terms : "post") === k ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
+        <div id="tprepay" class="small terms-row">Предоплата <input class="i mini" name="prepayPct" value="${r && r.terms === "split" ? r.prepayPct : 50}" inputmode="numeric"> % — клиент платит в течение <input class="i mini" name="prepayDays" value="${r ? r.prepayDays : 3}" inputmode="numeric"> дн. от даты счёта</div>
+        <div id="tpost" class="small terms-row">${'<span id="tpostlbl">Остаток</span>'} — через <input class="i mini" name="postDays" value="${r ? r.postDays : 30}" inputmode="numeric"> дн.
+          <select class="i" name="postFrom" style="width:auto;display:inline-block"><option value="avr" ${r?.postFrom !== "invoice" ? "selected" : ""}>после подписания АВР</option><option value="invoice" ${r?.postFrom === "invoice" ? "selected" : ""}>от даты счёта</option></select></div>
+        <label class="f" id="tavr">Дата АВР (если уже подписан)<input class="i" type="date" name="avrDate" value="${v("avrDate")}"></label>
+        <div class="sched" id="sched"></div>
+      </div>
+      <div class="card pad stack">
+        <label class="f">Комментарий<textarea class="i" name="note" placeholder="Договор, контакт бухгалтера клиента, договорённости…">${v("note")}</textarea></label>
+        ${r ? `<label class="f">Что изменили<input class="i" name="why" placeholder="Например: исправил сумму"></label>` : ""}
+        <div class="err" id="aerr" hidden></div>
+        <button class="btn primary lg" type="submit" id="asend">${r ? "Сохранить" : "Добавить счёт"}</button>
+      </div>
+    </div>
+  </form>`;
+  const form = $("#af");
+  const data = () => {
+    const fd = Object.fromEntries(new FormData(form));
+    const n = (x, d) => (Number.isFinite(+x) && String(x).trim() !== "" ? Math.round(+x) : d);
+    return { ...fd, amount: parseFloat(String(fd.amount).replace(/\s/g, "").replace(",", ".")) || 0, prepayPct: fd.terms === "prepay" ? 100 : fd.terms === "split" ? n(fd.prepayPct, 50) : 0, prepayDays: n(fd.prepayDays, 3), postDays: n(fd.postDays, 30) };
+  };
+  const preview = () => {
+    const d = data();
+    $("#tprepay").hidden = d.terms === "post";
+    $("#tpost").hidden = d.terms === "prepay";
+    $("#tavr").hidden = d.terms === "prepay" || d.postFrom === "invoice";
+    $("#tpostlbl").textContent = d.terms === "split" ? "Остаток" : "Оплата";
+    $("[name=prepayPct]").disabled = d.terms !== "split";
+    if (d.terms === "prepay") $("[name=prepayPct]").value = 100;
+    if (!d.invDate || !d.amount) { $("#sched").innerHTML = '<div class="small faint">Укажите дату и сумму счёта — здесь появится график оплаты.</div>'; return; }
+    const c = arCalc({ ...d, payments: [] });
+    $("#sched").innerHTML = `<div class="small muted" style="font-weight:700;margin-bottom:4px">График оплаты</div>` + c.parts.map((p) => `<div class="srow"><span>${esc(p.label)}</span><b class="mono">${money(p.amount, d.currency)}</b><span class="small ${p.due ? "" : "muted"}">${p.due ? "до " + ymd(p.due) : "срок после АВР"}</span></div>`).join("");
+  };
+  form.oninput = form.onchange = preview;
+  // если клиент уже был — подставим его прошлые условия
+  $("[name=client]").onchange = (e) => {
+    if (r) return;
+    const last = items.find((x) => x.client.toLowerCase() === e.target.value.trim().toLowerCase());
+    if (!last) return;
+    $(`[name=terms][value=${last.terms}]`).checked = true;
+    for (const k of ["prepayPct", "prepayDays", "postDays", "postFrom"]) $(`[name=${k}]`).value = last[k];
+    $("[name=currency]").value = last.currency;
+    toast("Подставлены условия из прошлого счёта этому клиенту");
+    preview();
+  };
+  preview();
+  const drawF = () => {
+    $("#aflist").innerHTML = files.map((f, i) => `<div class="file"><span class="ic">${/pdf/.test(f.type) ? "PDF" : "IMG"}</span><span class="nm">${esc(f.name)}<div class="st">${f.status === "up" ? "загружается…" : f.status === "err" ? `<span style="color:var(--red)">${esc(f.err)}</span>` : kb(f.size)}</div></span>${f.status === "up" ? '<span class="spin"></span>' : `<button type="button" class="btn ghost sm" data-arm="${i}">✕</button>`}</div>`).join("");
+    $$("[data-arm]").forEach((b) => (b.onclick = () => { files.splice(+b.dataset.arm, 1); drawF(); }));
+  };
+  $("#afi").onchange = async (e) => {
+    const list = [...e.target.files]; e.target.value = "";
+    for (const raw of list) {
+      const it = { name: raw.name, size: raw.size, type: raw.type, status: "up" }; files.push(it); drawF();
+      try { const f = await prepareFile(raw); Object.assign(it, { name: f.name, size: f.size, type: f.type }); it.id = (await uploadFile(f)).id; it.status = "done"; }
+      catch (x) { it.status = "err"; it.err = x.message; }
+      drawF();
+    }
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const err = $("#aerr"); err.hidden = true;
+    const d = data();
+    try {
+      if (files.some((f) => f.status === "up")) throw new Error("Дождитесь загрузки файла.");
+      if (!d.client.trim()) throw new Error("Укажите клиента.");
+      if (!d.invNo.trim()) throw new Error("Укажите номер счёта из 1С.");
+      if (!(d.amount > 0)) throw new Error("Укажите сумму больше нуля.");
+    } catch (x) { showErr(err, x); return; }
+    busy($("#asend"), async () => {
+      try {
+        const body = { ...d, files: files.filter((f) => f.status === "done").map((f) => f.id) };
+        const res = await api("POST", r ? "ar/" + r.id + "/update" : "ar", body);
+        cache.ar = null; toast(r ? "Сохранено" : "Счёт добавлен");
+        location.hash = "#/ard/" + res.item.id;
+      } catch (x) { showErr(err, x); }
+    });
+  };
+}
+
+const AR_H = { ar_created: ["🧾", "добавил(а) счёт"], ar_edited: ["✎", "изменил(а) счёт"], ar_avr: ["📄", "указал(а) АВР"], ar_paid: ["💰", "отметил(а) поступление"], ar_unpaid: ["↩", "удалил(а) поступление"], ar_cancelled: ["🚫", "отменил(а) счёт"], ar_restored: ["↺", "вернул(а) счёт"], comment: ["💬", ""] };
+async function viewARDetail(view, id, seq) {
+  const { item: r } = await api("GET", "ar/" + id);
+  if (seq !== renderSeq) return;
+  const c = r.calc, st = c.state;
+  const isOwner = r.owner === me.login || me.admin, isBuh = me.accountant || me.admin;
+  const scan = r.files[0];
+  view.innerHTML = `
+  <div class="row no-print" style="margin-bottom:10px"><a class="back" href="#/ar">← Дебиторка</a></div>
+  <div class="detail">
+    <div class="card viewer">
+      <div class="vh"><b style="flex:1">Счёт клиенту${scan ? "" : " — скан не прикреплён"}</b>${scan ? `<button class="btn sm" data-af="${esc(scan.id)}">↗ Открыть</button>` : ""}</div>
+      <div class="pdfv" id="apdf">${scan ? '<div class="pv-msg"><span class="spin" style="color:#fff"></span></div>' : `<div class="pv-msg"><div style="font-size:34px">🧾</div><div class="small" style="margin-top:8px">Счёт № ${esc(r.invNo)} от ${ymd(r.invDate)}<br>Скан можно прикрепить через «Изменить».</div></div>`}</div>
+    </div>
+    <div class="stack">
+      <div class="card pad stack">
+        <div class="row" style="justify-content:space-between"><span class="muted">${arNo(r.no)} · добавлен ${dShort(r.created)}</span>${arPill(st)}</div>
+        <div><div class="amount-big mono">${money(r.amount, r.currency)}</div>
+          <div class="prog" style="margin:8px 0 4px;height:8px"><i style="width:${Math.min(100, (c.paid / r.amount) * 100)}%"></i></div>
+          <div class="small">Получено <b>${money(c.paid, r.currency)}</b>${c.left > 0 ? ` · осталось <b>${money(c.left, r.currency)}</b>` : ""}</div></div>
+        <dl class="kv">
+          <dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
+          <dt>Счёт в 1С</dt><dd>№ ${esc(r.invNo)} от ${ymd(r.invDate)}</dd>
+          ${r.service ? `<dt>За что</dt><dd>${esc(r.service)}</dd>` : ""}
+          <dt>Условия</dt><dd>${esc(termsText(r))}</dd>
+          ${r.terms !== "prepay" && r.postFrom !== "invoice" ? `<dt>АВР</dt><dd>${r.avrDate ? "подписан " + ymd(r.avrDate) : '<span style="color:var(--amber)">ещё не подписан</span>'}${(r.avrFiles || []).map((f) => ` <button class="btn ghost sm" data-af="${esc(f.id)}">📎 ${esc(f.name)}</button>`).join("")}</dd>` : ""}
+          <dt>Ответственный</dt><dd>${esc(r.ownerName)}</dd>
+          ${r.note ? `<dt>Комментарий</dt><dd style="white-space:pre-wrap">${esc(r.note)}</dd>` : ""}
+        </dl>
+      </div>
+
+      <div class="card pad stack"><h2>График оплаты</h2>
+        <div class="sched">${c.parts.map((p) => `<div class="srow ${p.left <= 0 ? "done" : p.overdue ? "late" : ""}"><span>${esc(p.label)}</span><b class="mono">${money(p.amount, r.currency)}</b>
+          <span class="small">${p.left <= 0 ? "✓ оплачено" : p.overdue ? `просрочка ${p.overdue} дн. (срок ${ymd(p.due)})` : p.due ? "до " + ymd(p.due) + (p.paid ? ", получено " + money(p.paid, r.currency) : "") : "срок начнётся после АВР"}</span></div>`).join("")}</div>
+      </div>
+
+      ${c.waitAvr && !r.cancelled && (isOwner || isBuh) ? `<div class="card pad stack action" id="avrc"><h2>АВР подписан?</h2>
+        <p class="small muted">Укажите дату подписания акта — сайт посчитает срок оплаты ${r.postDays} дн.</p>
+        <div class="row"><input class="i" type="date" id="avd" value="${todayIso()}" style="flex:1"><label class="btn sm">📎 Скан АВР<input type="file" id="avf" accept="application/pdf,image/*" hidden></label></div>
+        <div class="small muted" id="avfn"></div><div class="err" hidden></div>
+        <button class="btn primary" id="avok">Сохранить дату АВР</button></div>` : ""}
+
+      ${isBuh && c.left > 0 && !r.cancelled ? `<div class="card pad stack action pay" id="payc"><h2>Поступление от клиента</h2>
+        <div class="grid2"><label class="f">Дата<input class="i" type="date" id="pd" value="${todayIso()}"></label><label class="f">Сумма, ${esc(r.currency)}<input class="i mono" id="pa" inputmode="decimal" value="${String(c.left).replace(".", ",")}"></label></div>
+        <input class="i" id="pcm" placeholder="Комментарий: № платёжки клиента, банк">
+        <div class="row"><label class="btn sm">📎 Выписка (необязательно)<input type="file" id="pfi" accept="application/pdf,image/*" hidden></label><span class="small muted" id="pfn"></span></div>
+        <div class="err" hidden></div>
+        <button class="btn ok lg" id="pok">💰 Отметить поступление</button></div>` : ""}
+
+      <div class="card pad stack"><h2>Поступления</h2>
+        ${r.payments.length ? `<div class="mini">${r.payments.map((p) => `<div class="mrow"><span class="mid"><b>${ymd(p.date)}</b><span class="small muted">${esc(p.name)}${p.comment ? " · " + esc(p.comment) : ""}</span>${(p.files || []).map((f) => `<button class="btn ghost sm" data-af="${esc(f.id)}" style="align-self:flex-start">📎 ${esc(f.name)}</button>`).join("")}</span><span class="right"><b class="mono" style="color:var(--green)">+ ${money(p.amount, r.currency)}</b>${isBuh ? `<button class="btn ghost sm" data-unp="${esc(p.id)}" title="Удалить ошибочное">✕</button>` : ""}</span></div>`).join("")}</div>` : '<div class="small faint">Пока ничего не поступило.</div>'}
+      </div>
+
+      <div class="card pad stack"><h2>История и комментарии</h2>
+        <div class="hist">${(r.history || []).map((h) => `<div class="h"><span class="ic">${(AR_H[h.action] || ["•"])[0]}</span><div style="flex:1;min-width:0"><div class="small"><b>${esc(h.name)}</b> ${(AR_H[h.action] || ["", ""])[1]} <span class="faint">${dt(h.at)}</span></div>${h.text ? `<div class="tx">${esc(h.text)}</div>` : ""}</div></div>`).join("")}</div>
+        <div class="row" style="align-items:flex-end"><textarea class="i" id="acm" placeholder="Комментарий: звонил клиенту, обещали оплатить…" style="min-height:44px;flex:1"></textarea><button class="btn" id="acmb">Отправить</button></div>
+      </div>
+      <div class="row no-print">
+        ${isOwner || isBuh ? `<a class="btn" href="#/aredit/${esc(r.id)}">✎ Изменить</a><button class="btn" id="acan">${r.cancelled ? "Вернуть счёт" : "Отменить счёт"}</button>` : ""}
+        ${me.admin ? `<button class="btn no" id="adel">Удалить</button>` : ""}
+      </div>
+    </div>
+  </div>`;
+  if (scan) fetchBlob("ar/" + r.id + "/file/" + scan.id).then(async (b) => {
+    if (seq !== renderSeq) return;
+    if (docUrl) URL.revokeObjectURL(docUrl);
+    docUrl = URL.createObjectURL(b);
+    if (/pdf/.test(scan.type)) await showPdf(b, $("#apdf"), seq);
+    else $("#apdf").innerHTML = `<img src="${docUrl}" alt="" style="max-width:100%;display:block;margin:auto">`;
+  }).catch((e) => { const f = $("#apdf"); if (f) f.innerHTML = `<div class="pv-msg">${esc(e.message)}</div>`; });
+  $$("[data-af]").forEach((b) => (b.onclick = () => openBlob("ar/" + r.id + "/file/" + b.dataset.af)));
+  const reload = (msg) => { if (msg) toast(msg); cache.ar = null; router(); };
+  const oneFile = async (input, label) => {
+    const raw = input.files[0]; if (!raw) return [];
+    label.textContent = "загружается…";
+    const f = await prepareFile(raw); const up = await uploadFile(f); label.textContent = f.name; return [up.id];
+  };
+  let avrIds = [], payIds = [];
+  if ($("#avf")) $("#avf").onchange = async (e) => { try { avrIds = await oneFile(e.target, $("#avfn")); } catch (x) { $("#avfn").textContent = x.message; } };
+  if ($("#pfi")) $("#pfi").onchange = async (e) => { try { payIds = await oneFile(e.target, $("#pfn")); } catch (x) { $("#pfn").textContent = x.message; } };
+  if ($("#avok")) $("#avok").onclick = (e) => busy(e.currentTarget, async () => {
+    try { await api("POST", "ar/" + r.id + "/avr", { avrDate: $("#avd").value, files: avrIds }); reload("Дата АВР сохранена"); } catch (x) { showErr($("#avrc .err"), x); }
+  });
+  if ($("#pok")) $("#pok").onclick = (e) => busy(e.currentTarget, async () => {
+    try { await api("POST", "ar/" + r.id + "/pay", { date: $("#pd").value, amount: $("#pa").value, comment: $("#pcm").value, files: payIds }); reload("Поступление отмечено 💰"); } catch (x) { showErr($("#payc .err"), x); }
+  });
+  $$("[data-unp]").forEach((b) => (b.onclick = async () => {
+    const ok = await ask("Удалить поступление?", "Используйте, если отметили по ошибке.", null, "Удалить");
+    if (ok === null) return;
+    try { await api("POST", "ar/" + r.id + "/unpay", { pid: b.dataset.unp }); reload("Удалено"); } catch (x) { toast(x.message); }
+  }));
+  $("#acmb").onclick = (e) => busy(e.currentTarget, async () => {
+    const text = $("#acm").value.trim(); if (!text) return;
+    try { await api("POST", "ar/" + r.id + "/comment", { text }); reload("Комментарий добавлен"); } catch (x) { toast(x.message); }
+  });
+  if ($("#acan")) $("#acan").onclick = async () => {
+    const why = await ask(r.cancelled ? "Вернуть счёт?" : "Отменить счёт?", r.cancelled ? "" : "Например, счёт выставлен ошибочно или заменён другим. Он перестанет учитываться в дебиторке.", "Причина (необязательно)", r.cancelled ? "Вернуть" : "Отменить счёт");
+    if (why === null) return;
+    try { await api("POST", "ar/" + r.id + "/cancel", { comment: why }); reload(); } catch (x) { toast(x.message); }
+  };
+  if ($("#adel")) $("#adel").onclick = async () => {
+    const ok = await ask("Удалить счёт " + arNo(r.no) + "?", "Счёт, файлы и поступления удалятся без возможности восстановления.", null, "Удалить навсегда");
+    if (ok === null) return;
+    try { await api("POST", "ar/" + r.id + "/delete", {}); cache.ar = null; toast("Удалено"); location.hash = "#/ar"; } catch (x) { toast(x.message); }
+  };
+}
+
+// ---------- денежный поток: поступления от клиентов против платежей ----------
+const cashState = { cur: "KZT", over: false };
+async function viewCash(view) {
+  const [{ items }, reqs, { cash }] = await Promise.all([loadAR(true), loadRequests(true), api("GET", "cash")]);
+  const today = todayIso(), cur = cashState.cur;
+  const isBuh = me.accountant || me.admin;
+  const mon0 = addDays(new Date(), -((new Date().getDay() + 6) % 7)); mon0.setHours(0, 0, 0, 0);
+  const weeks = [...Array(8)].map((_, i) => { const a = addDays(mon0, i * 7); return { from: isoDay(a), to: isoDay(addDays(a, 6)), inn: 0, out: 0, inL: [], outL: [] }; });
+  const wk = (iso) => weeks.find((w) => iso >= w.from && iso <= w.to);
+  const open = items.filter((r) => !["paid", "cancelled"].includes(r.state));
+  let overdue = 0, avrWait = 0, later = 0;
+  for (const r of open.filter((x) => x.currency === cur)) for (const p of r.parts) {
+    if (!(p.left > 0)) continue;
+    if (!p.due) { avrWait += p.left; continue; }
+    if (p.due < today) { overdue += p.left; if (!cashState.over) continue; }
+    const w = p.due < today ? weeks[0] : wk(p.due);
+    if (!w) { later += p.left; continue; }
+    w.inn += p.left; w.inL.push({ r, amount: p.left });
+  }
+  const pays = reqs.filter((r) => (r.status === "approved" || r.status === "pending") && r.currency === cur);
+  for (const r of pays) {
+    const w = !r.dueDate || r.dueDate < weeks[0].from ? weeks[0] : wk(r.dueDate);
+    if (!w) continue;
+    w.out += r.amount; w.outL.push(r);
+  }
+  const start = cash?.bal?.[cur];
+  let bal = start ?? 0, gap = null;
+  for (const w of weeks) { w.start = bal; bal = Math.round((bal + w.inn - w.out) * 100) / 100; w.end = bal; if (bal < 0 && !gap) gap = w; }
+  const maxV = Math.max(1, ...weeks.map((w) => Math.max(w.inn, w.out)));
+  const curs = [...new Set(["KZT", ...items.map((r) => r.currency), ...reqs.map((r) => r.currency)])];
+  // старение просроченной дебиторки
+  const buckets = [["1–15 дн.", 1, 15], ["16–30 дн.", 16, 30], ["31–60 дн.", 31, 60], ["больше 60 дн.", 61, 1e9]];
+  const ag = buckets.map(([t, a, b]) => [t, open.filter((r) => r.overdueDays >= a && r.overdueDays <= b)]);
+  const byOwner = {};
+  open.filter((r) => r.overdueSum).forEach((r) => { (byOwner[r.ownerName] ||= []).push(r); });
+  const wl = (w) => ymd(w.from).slice(0, 5) + "–" + ymd(w.to).slice(0, 5);
+  view.innerHTML = `
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Денежный поток</h1>
+    <p class="muted small">Прогноз на 8 недель: сколько придёт от клиентов (по срокам из дебиторки) и сколько нужно заплатить (согласованные и согласуемые счета и служебные записки). Так видно кассовый разрыв заранее.</p></div>
+    <select class="i" id="ccur" style="width:auto">${curs.map((c) => `<option ${c === cur ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+  <div class="kpis">
+    <div class="kpi"><div class="small muted">Остаток на счетах, ${esc(cur)}</div>
+      ${isBuh ? `<div class="row" style="flex-wrap:nowrap;margin-top:4px"><input class="i mono" id="cbal" inputmode="decimal" value="${start != null ? String(start).replace(".", ",") : ""}" placeholder="Введите остаток"><button class="btn sm" id="cbs">OK</button></div>` : `<div class="kv2"><div class="mono">${start != null ? money(start, cur) : "—"}</div></div>`}
+      <div class="small faint">${cash?.at ? "обновлено " + dt(cash.at) + ", " + esc(cash.name) : "бухгалтерия указывает остаток"}</div></div>
+    <div class="kpi ok"><div class="small muted">Придёт от клиентов за 8 недель</div><div class="kv2"><div class="mono">${money(weeks.reduce((s, w) => s + w.inn, 0), cur)}</div></div><div class="small faint">по срокам оплаты</div></div>
+    <div class="kpi"><div class="small muted">Нужно заплатить за 8 недель</div><div class="kv2"><div class="mono">${money(weeks.reduce((s, w) => s + w.out, 0), cur)}</div></div><div class="small faint">счета и служебные записки</div></div>
+    <div class="kpi ${gap ? "hot" : "ok"}"><div class="small muted">${gap ? "Кассовый разрыв" : "Разрыва не видно"}</div><div class="kv2"><div class="mono">${gap ? money(gap.end, cur) : money(bal, cur)}</div></div><div class="small faint">${gap ? "на неделе " + wl(gap) : "остаток через 8 недель"}</div></div>
+  </div>
+  ${gap ? `<div class="err" style="margin:14px 0">⚠ На неделе <b>${wl(gap)}</b> денег не хватит: остаток уйдёт в минус (${money(gap.end, cur)}). Что можно сделать: напомнить клиентам с просрочкой (${money(overdue, cur)}), ускорить подписание АВР (${money(avrWait, cur)} ждут акта), перенести несрочные платежи.</div>` : ""}
+  ${start == null ? `<div class="note" style="margin:14px 0">Остаток на счетах не указан — прогноз считается от нуля. ${isBuh ? "Введите текущий остаток в первой карточке." : "Его указывает бухгалтерия."}</div>` : ""}
+  <div class="card pad stack" style="margin-top:14px">
+    <div class="row" style="justify-content:space-between"><h2>По неделям</h2><label class="check small"><input type="checkbox" id="cover" ${cashState.over ? "checked" : ""}><span>Считать, что просроченные (${money(overdue, cur)}) заплатят на этой неделе</span></label></div>
+    <div class="tbl" style="display:block;overflow-x:auto"><table class="t cf"><thead><tr><th>Неделя</th><th>Поступления от клиентов</th><th>Платежи</th><th style="text-align:right">Итог недели</th><th style="text-align:right">Остаток на конец</th></tr></thead><tbody>
+    ${weeks.map((w, i) => `<tr class="${w.end < 0 ? "neg" : ""}" style="cursor:default"><td class="nowrap"><b>${i === 0 ? "Эта неделя" : i === 1 ? "Следующая" : "Через " + i + " нед."}</b><div class="small muted">${wl(w)}</div></td>
+      <td><div class="cbar in"><i style="width:${(w.inn / maxV) * 100}%"></i></div><div class="small"><b class="mono">${w.inn ? "+ " + money(w.inn, cur) : "—"}</b> ${w.inL.length ? `<span class="muted">· ${w.inL.slice(0, 3).map((x) => esc(x.r.client)).join(", ")}${w.inL.length > 3 ? " и ещё " + (w.inL.length - 3) : ""}</span>` : ""}</div></td>
+      <td><div class="cbar out"><i style="width:${(w.out / maxV) * 100}%"></i></div><div class="small"><b class="mono">${w.out ? "− " + money(w.out, cur) : "—"}</b> ${w.outL.length ? `<span class="muted">· ${w.outL.length} шт.</span>` : ""}</div></td>
+      <td class="amt mono" style="color:${w.inn - w.out < 0 ? "var(--red)" : "var(--green)"}"><span class="mlbl">Итог недели</span>${w.inn - w.out < 0 ? "− " : "+ "}${money(Math.abs(w.inn - w.out), cur)}</td>
+      <td class="amt mono"><span class="mlbl">Остаток на конец</span><b style="color:${w.end < 0 ? "var(--red)" : "inherit"}">${money(w.end, cur)}</b></td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="small muted">Не вошло в прогноз: ждут подписания АВР — <b>${money(avrWait, cur)}</b>${later ? `, сроки позже 8 недель — <b>${money(later, cur)}</b>` : ""}${!cashState.over && overdue ? `, просрочено — <b>${money(overdue, cur)}</b>` : ""}. Платежи без срока «оплатить до» поставлены на эту неделю.</div>
+  </div>
+  <div class="rgrid">
+    <div class="card pad stack"><h2>Просроченная дебиторка</h2><p class="small muted">Сколько клиенты должны и как давно.</p>
+      <div class="mini">${ag.map(([t, l]) => `<div class="mrow"><span class="mid"><b>${t}</b><span class="small muted">${nSch(l.length)}</span></span><span class="right">${sumsOf(l.map((r) => [r.currency, r.overdueSum]))}</span></div>`).join("")}</div>
+      ${open.filter((r) => r.overdueSum).length ? `<h2 style="margin-top:8px;font-size:15px">Кому позвонить в первую очередь</h2><div class="mini">${open.filter((r) => r.overdueSum).sort((a, b) => b.overdueDays - a.overdueDays).slice(0, 6).map((r) => `<a class="mrow" href="#/ard/${esc(r.id)}"><span class="num" style="color:var(--red)">${r.overdueDays} дн.</span><span class="mid"><b>${esc(r.client)}</b><span class="small muted">счёт № ${esc(r.invNo)} · ${esc(r.ownerName)}</span></span><span class="right"><b class="mono">${money(r.overdueSum, r.currency)}</b></span></a>`).join("")}</div>` : ""}
+    </div>
+    <div class="card pad stack"><h2>Просрочка по ответственным</h2><p class="small muted">У кого из сотрудников клиенты задерживают оплату.</p>
+      ${Object.keys(byOwner).length ? `<div class="mini">${Object.entries(byOwner).sort((a, b) => b[1].length - a[1].length).map(([n, l]) => `<div class="mrow"><span class="mid"><b>${esc(n)}</b><span class="small muted">${nSch(l.length)}, до ${Math.max(...l.map((r) => r.overdueDays))} дн.</span></span><span class="right">${sumsOf(l.map((r) => [r.currency, r.overdueSum]))}</span></div>`).join("")}</div>` : '<div class="small faint">Просрочек нет 👍</div>'}
+    </div>
+  </div>`;
+  $("#ccur").onchange = (e) => { cashState.cur = e.target.value; viewCash(view); };
+  $("#cover").onchange = (e) => { cashState.over = e.target.checked; viewCash(view); };
+  if ($("#cbs")) $("#cbs").onclick = (e) => busy(e.currentTarget, async () => {
+    try { await api("POST", "cash", { ...(cash?.bal || {}), [cur]: $("#cbal").value }); toast("Остаток сохранён"); viewCash(view); } catch (x) { toast(x.message); }
+  });
+}
+
 // ---------- start ----------
 async function start() {
   try { me = (await api("GET", "me")).user; }
@@ -1393,7 +1828,7 @@ window.addEventListener("hashchange", router);
 setInterval(async () => {
   if (!me || document.hidden) return;
   const route = location.hash.slice(2).split("/")[0];
-  if (["new", "edit", "req", "users"].includes(route)) return;
+  if (["new", "edit", "req", "users", "arnew", "aredit", "ard", "cash", "ar"].includes(route)) return;
   if ($(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
   try { const before = JSON.stringify(cache.requests); await loadRequests(true); if (JSON.stringify(cache.requests) !== before) router(); } catch {}
 }, 60000);
