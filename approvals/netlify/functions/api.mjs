@@ -133,6 +133,7 @@ const summary = (r) => ({
   created: r.created, updated: r.updated,
   approvers: r.approvers.map((a) => ({ login: a.login, name: a.name, status: a.status })),
   paidAt: r.payment?.at || null,
+  archived: r.archived || null,
 });
 
 function sniff(buf) {
@@ -325,6 +326,9 @@ export default async (req) => {
         const r = await st.get(key, { type: "json" });
         if (!r || !canSee(me, r)) return fail(404, "not_found", "Заявка не найдена.");
         if (!action) return json({ request: r });
+        if ((action === "doc" || action === "file") && r.archived) {
+          return fail(410, "archived", "Сканы этой заявки выгружены в архив и удалены с сайта " + new Date(r.archived.at).toLocaleDateString("ru-RU", { timeZone: process.env.TIME_ZONE || "Asia/Almaty" }) + ".");
+        }
         if (action === "doc") {
           const pdf = await buildStamped(r, await loadFiles(st, r.files));
           const fname = "Счёт_" + String(r.no).padStart(4, "0") + ".pdf";
@@ -424,6 +428,21 @@ export default async (req) => {
           r.status = "cancelled";
           log(r, me, "cancelled", clean(body.comment, 500));
         });
+        return json({ request: r });
+      }
+
+      // Удалить с сайта сканы и платёжки (после выгрузки в архив). Сама запись остаётся для истории и поиска.
+      if (m === "POST" && action === "archive") {
+        if (!me.admin) return fail(403, "forbidden", "Удалять сканы с сайта может только администратор.");
+        let toDelete = [];
+        const r = await mutate(st, key, (r) => {
+          if (r.archived) return false;
+          if (!["paid", "cancelled"].includes(r.status)) throw new HttpError(409, "not_closed", "Удалить сканы можно только у оплаченных или отозванных заявок.");
+          toDelete = [...(r.files || []), ...(r.payment?.files || [])];
+          r.archived = { at: Date.now(), by: me.login, name: me.name };
+          log(r, me, "archived", "Сканы выгружены в архив и удалены с сайта");
+        });
+        for (const f of toDelete) await st.delete("files/" + f.id);
         return json({ request: r });
       }
 

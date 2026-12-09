@@ -229,6 +229,31 @@ table.t{width:100%;border-collapse:collapse}
   .kv{grid-template-columns:100px 1fr}
   .toolbar .i{max-width:none}
 }
+
+/* сводка */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px}
+.kpi .kv2{font-size:20px;font-weight:800;line-height:1.25}
+.kpi.hot{border-color:#f3b4ab;background:#fff7f5}.kpi.ok{border-color:#9fd6b5;background:#f4fbf6}
+.rgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px;align-items:start}
+.mini{display:flex;flex-direction:column}
+.mrow{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
+a.mrow:hover{background:#fafcfb}
+.mrow:last-child{border-bottom:0}
+.mrow .num{font-weight:700;color:var(--muted);font-size:13px;width:62px;flex:none}
+.mrow .mid{flex:1;min-width:0;display:flex;flex-direction:column}
+.mrow .mid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow .right{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.tot{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;border-top:2px solid var(--line);padding-top:10px;font-weight:800;text-align:right}
+.cal{display:flex;flex-direction:column;gap:6px}
+.crow{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.cday{font-weight:600}
+.cbar{position:relative;height:22px;background:var(--bg);border-radius:6px;overflow:hidden}
+.cbar i{position:absolute;inset:0 auto 0 0;background:#cfe3d9;border-radius:6px}
+.cbar em{position:relative;font-style:normal;font-size:12px;font-weight:700;padding-left:8px;line-height:22px}
+.csum{text-align:right;font-weight:700;font-size:13px}
+@media (max-width:980px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rgrid{grid-template-columns:1fr}}
+@media (max-width:520px){.kpis{grid-template-columns:1fr}.crow{grid-template-columns:92px minmax(0,1fr) auto}}
 @media print{.top,.no-print{display:none!important}body{background:#fff}}
 </style>
 </head>
@@ -397,6 +422,8 @@ function renderShell() {
     ["mine", "Мои заявки", c.fix],
     isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
     (me.admin || me.accountant) ? ["all", "Все заявки", 0] : null,
+    isBuh ? ["report", "Сводка", 0] : null,
+    isBuh ? ["export", "Архив", 0] : null,
     me.admin ? ["users", "Сотрудники", 0] : null,
   ].filter(Boolean);
   const route = (location.hash.slice(2).split("/")[0]) || "";
@@ -461,6 +488,12 @@ async function router() {
     if (route === "edit") return viewForm(view, arg);
     if (route === "req") return viewDetail(view, arg, seq);
     if (route === "users" && me.admin) return viewUsers(view);
+    if ((route === "report" || route === "export") && (me.accountant || me.admin)) {
+      await loadRequests(true);
+      if (seq !== renderSeq) return;
+      refreshTabs();
+      return route === "report" ? viewReport(view) : viewExport(view);
+    }
     await loadRequests(true);
     if (seq !== renderSeq) return;
     refreshTabs();
@@ -692,8 +725,8 @@ async function viewForm(view, editId) {
 }
 
 // ---------- detail ----------
-const H_ICON = { created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
-const H_TEXT = { created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку" };
+const H_ICON = { archived: "📦", created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
+const H_TEXT = { created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку", archived: "" };
 let docUrl = null;
 let pdfjs = null;
 // Показываем PDF своими силами (pdf.js): так скан со штампами виден и на Android, и на iPhone.
@@ -754,6 +787,7 @@ async function viewDetail(view, id, seq) {
     <div class="stack">
       <div class="card pad stack">
         <div class="row" style="justify-content:space-between"><span class="muted">${no(r.no)} · ${dt(r.created)}</span>${pill(r.status)}</div>
+        ${r.archived ? `<div class="note">📦 Сканы выгружены в архив и удалены с сайта ${dt(r.archived.at)} (${esc(r.archived.name)}).</div>` : ""}
         <div><div class="amount-big mono">${money(r.amount, r.currency)}</div><div class="row" style="margin-top:6px">${urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
         <dl class="kv">
           <dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
@@ -919,6 +953,238 @@ function changePassword() {
       token = d.token; localStorage.setItem(TOKEN_KEY, token); m.close(); toast("Пароль изменён. На других устройствах нужно войти заново.");
     } catch (x) { showErr($(".err", m.root), x); }
   });
+}
+
+// ---------- сводка для бухгалтерии ----------
+const isoDay = (d) => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+function sums(list) {
+  const by = {};
+  list.forEach((r) => { by[r.currency] = (by[r.currency] || 0) + r.amount; });
+  const keys = Object.keys(by).sort((a, b) => (a === "KZT" ? -1 : b === "KZT" ? 1 : a.localeCompare(b)));
+  return keys.length ? keys.map((c) => `<div class="mono nowrap">${money(by[c], c)}</div>`).join("") : '<div class="faint">—</div>';
+}
+function miniRows(list, empty) {
+  if (!list.length) return `<div class="small faint" style="padding:10px 0">${empty}</div>`;
+  return `<div class="mini">${list.map((r) => `<a class="mrow" href="#/req/${esc(r.id)}">
+    <span class="num">${no(r.no)}</span>
+    <span class="mid"><b>${esc(r.client)}</b><span class="small muted">${esc(r.agent)}${r.dueDate ? " · до " + ymd(r.dueDate) : ""}</span></span>
+    <span class="right"><b class="mono nowrap">${money(r.amount, r.currency)}</b>${r.status === "pending" ? `<span class="small muted">${r.approvers.filter((a) => a.status === "approved").length}/${r.approvers.length} согл.</span>` : r.urgency !== "normal" ? urg(r.urgency) : ""}</span>
+  </a>`).join("")}</div>`;
+}
+function viewReport(view) {
+  const all = cache.requests || [];
+  const now = new Date(), today = isoDay(now), tomorrow = isoDay(addDays(now, 1));
+  const open = all.filter((r) => r.status === "approved" || r.status === "pending");
+  const toPay = all.filter((r) => r.status === "approved");
+  const pending = all.filter((r) => r.status === "pending");
+  const byUrg = (a, b) => urgRank(b) - urgRank(a) || (a.dueDate || "9").localeCompare(b.dueDate || "9");
+  const payToday = toPay.filter((r) => r.urgency === "asap" || (r.dueDate && r.dueDate <= today)).sort(byUrg);
+  const overdue = open.filter((r) => r.dueDate && r.dueDate < today);
+  const paidToday = all.filter((r) => r.status === "paid" && r.paidAt && isoDay(r.paidAt) === today);
+  const tmApproved = toPay.filter((r) => !payToday.includes(r) && (r.dueDate === tomorrow || r.urgency === "urgent")).sort(byUrg);
+  const tmPending = pending.filter((r) => r.dueDate ? r.dueDate <= tomorrow : r.urgency !== "normal").sort(byUrg);
+  const weekStart = addDays(now, -((now.getDay() + 6) % 7)); weekStart.setHours(0, 0, 0, 0);
+  const paidWeek = all.filter((r) => r.status === "paid" && r.paidAt >= weekStart.getTime());
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const paidMonth = all.filter((r) => r.status === "paid" && r.paidAt >= monthStart);
+
+  // календарь на 7 дней по сроку «оплатить до»
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(now, i), k = isoDay(d);
+    const list = open.filter((r) => (i === 0 ? r.dueDate && r.dueDate <= k : r.dueDate === k));
+    days.push({ k, label: i === 0 ? "Сегодня и раньше" : i === 1 ? "Завтра" : WD[d.getDay()] + ", " + ymd(k).slice(0, 5), list });
+  }
+  const noDue = open.filter((r) => !r.dueDate);
+  const maxN = Math.max(1, ...days.map((d) => d.list.length), noDue.length);
+
+  // крупнейшие агенты по открытым счетам
+  const ag = {};
+  open.forEach((r) => { (ag[r.agent] ||= []).push(r); });
+  const agents = Object.entries(ag).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], "ru")).slice(0, 8);
+
+  const kpi = (title, list, note, cls = "") => `<div class="kpi ${cls}"><div class="small muted">${title}</div><div class="kv2">${sums(list)}</div><div class="small faint">${note}</div></div>`;
+  const plural = (n) => n + " " + (n % 10 === 1 && n % 100 !== 11 ? "счёт" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "счёта" : "счетов");
+
+  view.innerHTML = `
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Сводка: ${new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", weekday: "long" })}</h1>
+    <p class="muted small">Что оплатить сегодня, что придёт завтра и что ещё на согласовании. Суммы по каждой валюте отдельно.</p></div>
+    <button class="btn no-print" id="prt">🖨 Распечатать</button></div>
+  <div class="kpis">
+    ${kpi("Оплатить сегодня", payToday, plural(payToday.length) + ": очень срочные и со сроком сегодня", "hot")}
+    ${kpi("Всего ждут оплаты", toPay, plural(toPay.length) + " согласовано")}
+    ${kpi("Ещё на согласовании", pending, plural(pending.length) + ", придут позже")}
+    ${kpi("Оплачено сегодня", paidToday, plural(paidToday.length), "ok")}
+  </div>
+  ${overdue.length ? `<div class="err" style="margin:14px 0">⚠ Просрочено ${plural(overdue.length)}: срок «оплатить до» уже прошёл. ${overdue.map((r) => `<a href="#/req/${esc(r.id)}">${no(r.no)}</a>`).join(", ")}</div>` : ""}
+  <div class="rgrid">
+    <div class="card pad stack"><div class="row" style="justify-content:space-between"><h2>🔥 Сегодня</h2><span class="small muted">${plural(payToday.length)}</span></div>
+      ${miniRows(payToday, "На сегодня срочных счетов нет.")}</div>
+    <div class="card pad stack"><div class="row" style="justify-content:space-between"><h2>Прогноз на завтра</h2><span class="small muted">${tomorrow.split("-").reverse().join(".")}</span></div>
+      <div class="small muted"><b>Уже согласованы</b>, срок завтра или «срочно»</div>${miniRows(tmApproved, "Нет.")}
+      <div class="small muted" style="margin-top:6px"><b>Могут прийти</b>: срочные и со сроком до завтра, ещё на согласовании</div>${miniRows(tmPending, "Нет.")}
+      <div class="tot"><span class="small muted">Итого на завтра, если всё согласуют</span>${sums([...tmApproved, ...tmPending])}</div>
+    </div>
+  </div>
+  <div class="rgrid">
+    <div class="card pad stack"><h2>Платежи на неделю</h2><p class="small muted">По сроку «оплатить до», согласованные и на согласовании.</p>
+      <div class="cal">${[...days, { label: "Без срока", list: noDue }].map((d) => `<div class="crow">
+        <span class="cday">${d.label}</span>
+        <span class="cbar"><i style="width:${(d.list.length / maxN) * 100}%"></i><em>${d.list.length || ""}</em></span>
+        <span class="csum">${d.list.length ? sums(d.list) : '<div class="faint">—</div>'}</span></div>`).join("")}</div>
+    </div>
+    <div class="card pad stack"><h2>По агентам</h2><p class="small muted">Открытые счета: ждут оплаты и на согласовании.</p>
+      ${agents.length ? `<div class="mini">${agents.map(([a, l]) => `<div class="mrow"><span class="mid"><b>${esc(a)}</b><span class="small muted">${plural(l.length)}</span></span><span class="right">${sums(l)}</span></div>`).join("")}</div>` : '<div class="small faint">Открытых счетов нет.</div>'}
+      <div class="tot"><span class="small muted">Оплачено за неделю (${plural(paidWeek.length)})</span>${sums(paidWeek)}</div>
+      <div class="tot"><span class="small muted">Оплачено за месяц (${plural(paidMonth.length)})</span>${sums(paidMonth)}</div>
+    </div>
+  </div>`;
+  $("#prt").onclick = () => window.print();
+}
+
+// ---------- архив: выгрузка сканов в ZIP и удаление с сайта ----------
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+// Простой ZIP без сжатия (PDF и JPG и так сжаты); имена в UTF-8, чтобы русские буквы открывались в Windows.
+function makeZip(entries) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  const d = new Date(), dt16 = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff, dd16 = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff;
+  for (const e of entries) {
+    const name = enc.encode(e.name), data = e.data, crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dt16, true); h.setUint16(12, dd16, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+    h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(h.buffer, name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, dt16, true); c.setUint16(14, dd16, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+    c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    central.push(c.buffer, name);
+    off += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((s, x) => s + (x.byteLength ?? x.length), 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, csize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
+}
+const safeName = (s) => String(s || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 60);
+async function saveBlob(blob, name) {
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({ suggestedName: name, startIn: "desktop", types: [{ description: "ZIP-архив", accept: { "application/zip": [".zip"] } }] });
+      const w = await h.createWritable(); await w.write(blob); await w.close();
+      return true;
+    } catch (e) { if (e.name === "AbortError") return false; }
+  }
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+  return true;
+}
+function lastWeek() {
+  const now = new Date(), mon = addDays(now, -((now.getDay() + 6) % 7) - 7);
+  return [isoDay(mon), isoDay(addDays(mon, 6))];
+}
+const LAST_EXPORT = "appr_last_export";
+function viewExport(view) {
+  const [f0, t0] = lastWeek();
+  const last = localStorage.getItem(LAST_EXPORT);
+  view.innerHTML = `
+  <div class="head"><div class="stack" style="gap:2px;flex:1"><h1>Архив: выгрузка сканов</h1>
+  <p class="muted small">Скачайте оплаченные счета одним архивом (ZIP) к себе на компьютер. В архиве для каждого счёта: PDF со штампами и листом согласования, платёжное поручение и общий реестр для Excel.${me.admin ? " После выгрузки можно удалить сканы с сайта, чтобы не занимали место." : ""}</p></div></div>
+  ${last ? `<div class="note" style="margin-bottom:14px">Последняя выгрузка на этом компьютере: ${esc(last)}</div>` : ""}
+  <div class="card pad stack" style="max-width:820px">
+    <h2>1. Какие счета выгрузить</h2>
+    <div class="row">
+      <label class="f">Оплачены с<input class="i" type="date" id="ef" value="${f0}"></label>
+      <label class="f">по<input class="i" type="date" id="et" value="${t0}"></label>
+      <div class="row" style="align-self:flex-end"><button class="btn sm" data-per="lw">Прошлая неделя</button><button class="btn sm" data-per="tw">Эта неделя</button><button class="btn sm" data-per="lm">Прошлый месяц</button></div>
+    </div>
+    <label class="check"><input type="checkbox" id="ecan"><span>Добавить отозванные заявки</span></label>
+    <div id="esum"></div>
+    <h2>2. Скачать архив</h2>
+    <p class="small muted">${window.showSaveFilePicker ? "Браузер спросит, куда сохранить: выберите «Рабочий стол» или папку для архива." : "Архив сохранится в папку «Загрузки». Оттуда его можно перенести на рабочий стол."}</p>
+    <div class="err" id="eerr" hidden></div>
+    <div class="row"><button class="btn primary lg" id="ego">⬇ Скачать архив</button><span class="small muted" id="eprog"></span></div>
+    ${me.admin ? `<div id="edel" hidden class="stack" style="border-top:1px solid var(--line);padding-top:14px">
+      <h2>3. Удалить сканы с сайта</h2>
+      <p class="small">Сначала откройте скачанный архив и проверьте, что файлы на месте. Удалятся только сканы и платёжки, сами заявки (суммы, согласования, история) останутся на сайте для поиска. <b>Вернуть удалённые сканы нельзя</b>, они будут только в вашем архиве.</p>
+      <button class="btn no" id="edelbtn"></button>
+    </div>` : ""}
+  </div>`;
+  let picked = [], exported = [];
+  const calc = () => {
+    const f = $("#ef").value, t = $("#et").value, can = $("#ecan").checked;
+    picked = (cache.requests || []).filter((r) => !r.archived && ((r.status === "paid" && r.paidAt && isoDay(r.paidAt) >= f && isoDay(r.paidAt) <= t) || (can && r.status === "cancelled" && isoDay(r.updated || r.created) >= f && isoDay(r.updated || r.created) <= t)));
+    const arch = (cache.requests || []).filter((r) => r.archived && r.status === "paid" && r.paidAt && isoDay(r.paidAt) >= f && isoDay(r.paidAt) <= t).length;
+    $("#esum").innerHTML = picked.length
+      ? `<div class="note">Найдено счетов: <b>${picked.length}</b>. Сумма: ${sums(picked).replace(/<div class="mono nowrap">/g, "<b>").replace(/<\/div>/g, "</b> ")}${arch ? `<div class="small">Ещё ${arch} за этот период уже выгружены и удалены раньше.</div>` : ""}</div>`
+      : `<div class="small faint">За эти даты оплаченных счетов нет${arch ? ` (${arch} уже выгружены раньше)` : ""}.</div>`;
+    $("#ego").disabled = !picked.length;
+  };
+  $("#ef").onchange = $("#et").onchange = $("#ecan").onchange = calc;
+  $$("[data-per]").forEach((b) => (b.onclick = () => {
+    const now = new Date();
+    let f, t;
+    if (b.dataset.per === "lw") [f, t] = lastWeek();
+    else if (b.dataset.per === "tw") { const m = addDays(now, -((now.getDay() + 6) % 7)); f = isoDay(m); t = isoDay(addDays(m, 6)); }
+    else { f = isoDay(new Date(now.getFullYear(), now.getMonth() - 1, 1)); t = isoDay(new Date(now.getFullYear(), now.getMonth(), 0)); }
+    $("#ef").value = f; $("#et").value = t; calc();
+  }));
+  calc();
+
+  $("#ego").onclick = (e) => busy(e.currentTarget, async () => {
+    const err = $("#eerr"), prog = $("#eprog"); err.hidden = true;
+    const list = [...picked].sort((a, b) => a.no - b.no);
+    const entries = [], rows = [], failed = [];
+    const folder = "Счета_" + $("#ef").value.split("-").reverse().join(".") + "-" + $("#et").value.split("-").reverse().join(".");
+    let done = 0;
+    const one = async (s) => {
+      const { request: r } = await api("GET", "req/" + s.id);
+      const dir = folder + "/" + String(r.no).padStart(4, "0") + "_" + safeName(r.client) + "_" + safeName(r.agent) + "/";
+      try {
+        entries.push({ name: dir + "Счёт_" + String(r.no).padStart(4, "0") + "_со_штампами.pdf", data: new Uint8Array(await (await fetchBlob("req/" + r.id + "/doc")).arrayBuffer()) });
+        for (const f of r.payment?.files || []) entries.push({ name: dir + "Платёжка_" + safeName(f.name), data: new Uint8Array(await (await fetchBlob("req/" + r.id + "/file/" + f.id)).arrayBuffer()) });
+        exported.push(r.id);
+      } catch (x) { failed.push(no(r.no) + ": " + x.message); }
+      rows.push(r);
+      prog.textContent = `Готовим ${++done} из ${list.length}…`;
+    };
+    exported = [];
+    try {
+      for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map(one));
+      rows.sort((a, b) => a.no - b.no);
+      const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+      const csv = "﻿" + [["№", "Создан", "Клиент", "Агент", "Сумма", "Валюта", "Срочность", "Назначение", "Инициатор", "Согласовали", "Оплатил(а)", "Дата оплаты", "Комментарий к оплате", "Статус"].map(q).join(";"),
+        ...rows.map((r) => [r.no, dt(r.created), r.client, r.agent, String(r.amount).replace(".", ","), r.currency, URG[r.urgency], r.purpose, r.authorName,
+          r.approvers.map((a) => a.name + " (" + ({ approved: "согласовано", rejected: "отклонено", pending: "ждёт" }[a.status]) + (a.at ? " " + dt(a.at) : "") + ")").join(", "),
+          r.payment?.name || "", r.payment ? dt(r.payment.at) : "", r.payment?.comment || "", STATUS[r.status]].map(q).join(";"))].join("\r\n");
+      entries.push({ name: folder + "/Реестр.csv", data: new TextEncoder().encode(csv) });
+      prog.textContent = "Собираем архив…";
+      const ok = await saveBlob(makeZip(entries), folder + ".zip");
+      prog.textContent = ok ? `Готово: ${exported.length} из ${list.length} счетов в архиве.` : "Сохранение отменено.";
+      if (failed.length) showErr(err, new Error("Не попали в архив: " + failed.join("; ")));
+      if (ok) {
+        localStorage.setItem(LAST_EXPORT, new Date().toLocaleString("ru-RU") + " (" + folder.replace("Счета_", "") + ")");
+        if (me.admin && exported.length) { $("#edel").hidden = false; $("#edelbtn").textContent = `🗑 Удалить сканы ${exported.length} выгруженных счетов с сайта`; }
+      }
+    } catch (x) { showErr(err, x); prog.textContent = ""; }
+  });
+  if ($("#edelbtn")) $("#edelbtn").onclick = async (e) => {
+    const btn = e.currentTarget;
+    const okk = await ask("Удалить сканы с сайта?", `Сканы и платёжки ${exported.length} счетов удалятся с сайта навсегда. Они останутся только в вашем архиве. Заявки и история останутся.`, null, "Удалить сканы");
+    if (okk === null) return;
+    busy(btn, async () => {
+      let n = 0;
+      for (const id of exported) { try { await api("POST", "req/" + id + "/archive", {}); n++; } catch (x) { toast(x.message); } }
+      cache.requests = null; toast(`Удалено с сайта: ${n}`); router();
+    });
+  };
 }
 
 // ---------- users (admin) ----------
