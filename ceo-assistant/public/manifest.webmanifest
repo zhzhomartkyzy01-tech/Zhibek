@@ -1,0 +1,10 @@
+{
+  "name": "Ассистент CEO",
+  "short_name": "Ассистент",
+  "start_url": "./#/home",
+  "display": "standalone",
+  "background_color": "#F4F5F8",
+  "theme_color": "#14192B",
+  "lang": "ru",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
