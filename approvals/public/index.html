@@ -301,9 +301,14 @@ a.mrow:hover{background:#fafcfb}
 .c-new{background:#eef0ef;border-color:#9aa39f}.c-work{background:#e8f0fd;border-color:#3b6fd8}.c-check{background:#fff5da;border-color:#e0a400}
 .c-done{background:#e6f5ec;border-color:#2f9a5d;color:#5b6863}.c-late{background:#fde8e5;border-color:#d8433a}
 i.lg{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border-left:3px solid}
+.dlrow{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 16px;border-top:1px solid var(--line)}
+.dlrow.late{background:#fff7f5}.dlrow.late .dld .small{color:var(--red);font-weight:700}
+.dld{display:flex;flex-direction:column}.dls{text-align:right}
+.c-dl{background:#f1ecfb;border-color:#7b4fd0;font-weight:600;cursor:pointer}
+.c-dl.dldone{background:#eef0ef;border-color:#9aa39f;color:#5b6863;font-weight:400}.c-dl.dllate{background:#fde8e5;border-color:#d8433a}
 .tdet{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:980px){.tdet{grid-template-columns:1fr}}
-@media (max-width:720px){.trow{grid-template-columns:24px minmax(0,1fr) auto;padding:10px 12px}.trow .twho{display:none}.trow .tst{grid-column:2/-1;text-align:left}.calg .tchip i{display:none}.cd{min-height:58px;padding:3px}.tchip{font-size:0;height:6px;padding:0;border-left:0;border-radius:3px}.c-new{background:#9aa39f}.c-work{background:#3b6fd8}.c-check{background:#e0a400}.c-done{background:#2f9a5d}.c-late{background:#d8433a}}
+@media (max-width:720px){.trow{grid-template-columns:24px minmax(0,1fr) auto;padding:10px 12px}.trow .twho{display:none}.trow .tst{grid-column:2/-1;text-align:left}.calg .tchip i{display:none}.cd{min-height:58px;padding:3px}.tchip{font-size:0;height:6px;padding:0;border-left:0;border-radius:3px}.c-new{background:#9aa39f}.c-work{background:#3b6fd8}.c-check{background:#e0a400}.c-done{background:#2f9a5d}.c-late{background:#d8433a}.c-dl{background:#7b4fd0}.c-dl.dldone{background:#9aa39f}.c-dl.dllate{background:#d8433a}.dlrow{grid-template-columns:64px minmax(0,1fr);padding:9px 12px}.dls{grid-column:2;text-align:left}}
 .mlbl{display:none}
 @media (max-width:520px){.t.cf thead{display:none}.t.cf,.t.cf tbody{display:block}.t.cf tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 8px;border-bottom:1px solid var(--line)}.t.cf td{display:block;border:0;padding:0;text-align:left}.t.cf td:first-child{grid-column:1/-1}.t.cf tr.neg{background:#fff4f2}.mlbl{display:block;font-size:11px;color:var(--muted);font-family:inherit;font-weight:400}}
 .kind{display:inline-block;background:#efe7ff;color:#5b3cc4;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.03em;padding:1px 6px;margin-right:6px;vertical-align:1px}
@@ -570,6 +575,7 @@ async function router() {
       return viewTasks(view);
     }
     if (route === "tasknew" && (me.admin || me.accountant)) return viewTaskForm(view, null);
+    if (route === "deadlines" && (me.admin || (me.accountant && me.approver))) return viewDeadlines(view);
     if (route === "taskedit" && (me.admin || me.accountant)) return viewTaskForm(view, arg);
     if (route === "task" && (me.admin || me.accountant)) return viewTaskDetail(view, arg, seq);
     if (route === "arnew") return viewARForm(view, null);
@@ -1524,12 +1530,13 @@ function viewTasks(view) {
   <div id="tbody" style="margin-top:14px"></div>`;
   const body = $("#tbody");
   if (taskState.mode === "cal") body.innerHTML = tCalendar(list, today, chief);
-  else body.innerHTML = `<div class="card">${group("⚠ Просрочено", over, "red")}${group("Сегодня", tod)}${group("На этой неделе", week)}${group("Позже", later)}${group("✓ Сделано в этом месяце", doneM, "dn")}
+  else body.innerHTML = `${dlPanel(today, chief).replace('style="margin-top:14px"', 'style="margin-bottom:14px"')}<div class="card">${group("⚠ Просрочено", over, "red")}${group("Сегодня", tod)}${group("На этой неделе", week)}${group("Позже", later)}${group("✓ Сделано в этом месяце", doneM, "dn")}
     ${!open.length && !doneM.length ? `<div class="empty"><div class="big">🗓</div>Задач пока нет. <a href="#/tasknew">Добавить задачу</a></div>` : ""}</div>`;
   $$("[name=tmode]").forEach((r) => (r.onchange = () => { taskState.mode = r.value; viewTasks(view); }));
   if ($("#twho")) $("#twho").onchange = (e) => { taskState.who = e.target.value; viewTasks(view); };
   $$("[data-who]").forEach((b) => (b.onclick = () => { taskState.who = taskState.who === b.dataset.who ? "" : b.dataset.who; viewTasks(view); }));
   $$("[data-mon]").forEach((b) => (b.onclick = () => { taskState.month = b.dataset.mon; viewTasks(view); }));
+  dlWire();
   $$("[data-day]").forEach((c) => (c.onclick = (e) => { if (e.target.closest("a") && innerWidth > 720) return; e.preventDefault(); taskState.day = c.dataset.day; viewTasks(view); }));
 }
 
@@ -1539,31 +1546,37 @@ function tCalendar(list, today, chief) {
   const first = new Date(y, m - 1, 1), start = addDays(first, -((first.getDay() + 6) % 7));
   const shift = (n) => { const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
   const cells = [], sel = taskState.day || today;
-  const dayL = list.filter((t) => t.due === sel);
+  const occ = dlAll(isoDay(start), isoDay(addDays(start, 42)));
+  const dayL = list.filter((t) => t.due === sel && !t.dlKey), dayD = occ.filter((o) => o.date === sel);
   for (let i = 0; i < 42; i++) {
     const d = addDays(start, i), k = isoDay(d);
     if (i >= 35 && d.getMonth() !== m - 1) break;
-    const l = list.filter((t) => t.due === k).sort((a, b) => (a.status === "done") - (b.status === "done"));
+    const l = list.filter((t) => t.due === k && !t.dlKey).sort((a, b) => (a.status === "done") - (b.status === "done"));
+    const dls = occ.filter((o) => o.date === k);
     cells.push(`<div data-day="${k}" class="cd ${d.getMonth() !== m - 1 ? "out" : ""} ${k === today ? "now" : ""} ${k === sel ? "sel" : ""} ${[0, 6].includes(d.getDay()) ? "we" : ""}"><div class="cdn">${d.getDate()}</div>
+      ${dls.map((o) => { const t = dlTask(o), late = k < today && t?.status !== "done"; const cls = `tchip c-dl ${t?.status === "done" ? "dldone" : late ? "dllate" : ""}`; const tx = `${t?.status === "done" ? "✓ " : (DL_TO[o.d.to] || "📄") + " "}${esc(o.d.name)}`;
+        return t ? `<a class="${cls}" href="#/task/${esc(t.id)}" title="${esc(o.d.name + " " + o.per)} — ${esc(t.assigneeName)}">${tx}</a>` : `<span class="${cls}" ${chief ? `data-dla="${esc(o.key)}"` : ""} title="${esc(o.d.name + " " + o.per)}${chief ? " — нажмите, чтобы поручить" : ""}">${tx}</span>`; }).join("")}
       ${l.slice(0, 4).map((t) => `<a class="tchip c-${tLate(t, today) ? "late" : t.status}" href="#/task/${esc(t.id)}" title="${esc(t.title)}${chief ? " — " + esc(t.assigneeName) : ""}">${t.status === "done" ? "✓ " : ""}${esc(t.title)}${chief ? `<i>${esc(t.assigneeName.split(" ")[0])}</i>` : ""}</a>`).join("")}${l.length > 4 ? `<div class="small muted">ещё ${l.length - 4}</div>` : ""}</div>`);
   }
   return `<div class="card pad"><div class="row" style="justify-content:space-between;margin-bottom:10px"><button class="btn sm" data-mon="${shift(-1)}">←</button><h2>${MONTHS[m - 1]} ${y}</h2><button class="btn sm" data-mon="${shift(1)}">→</button></div>
     <div class="calg">${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => `<div class="cwd">${d}</div>`).join("")}${cells.join("")}</div>
-    <div class="row small muted" style="margin-top:10px;gap:14px"><span><i class="lg c-new"></i>новая</span><span><i class="lg c-work"></i>в работе</span><span><i class="lg c-check"></i>на проверке</span><span><i class="lg c-done"></i>готово</span><span><i class="lg c-late"></i>просрочено</span></div></div>
-    <div class="card" style="margin-top:14px"><div class="tgh">${sel === today ? "Сегодня, " : ""}${longDate(new Date(sel + "T00:00:00"))} <span class="faint">${dayL.length}</span></div>${dayL.length ? dayL.map((t) => tRow(t, today, chief)).join("") : '<div class="small faint" style="padding:6px 16px 14px">На этот день задач нет.</div>'}</div>`;
+    <div class="row small muted" style="margin-top:10px;gap:14px"><span><i class="lg c-new"></i>новая</span><span><i class="lg c-work"></i>в работе</span><span><i class="lg c-check"></i>на проверке</span><span><i class="lg c-done"></i>готово</span><span><i class="lg c-late"></i>просрочено</span><span><i class="lg c-dl"></i>срок отчёта</span></div></div>
+    <div class="card" style="margin-top:14px"><div class="tgh">${sel === today ? "Сегодня, " : ""}${longDate(new Date(sel + "T00:00:00"))} <span class="faint">${dayL.length + dayD.length}</span></div>${dayD.map((o) => `<div class="dlrow"><span class="dld"><b>${DL_TO[o.d.to] || "📄"}</b></span><span class="tmain"><b>${esc(o.d.name)}</b><span class="small muted">${esc(o.per)} · ${esc(o.d.to)}${o.moved ? " · перенесено с выходного" : ""}</span></span><span class="dls">${dlStatus(o, today, chief)}</span></div>`).join("")}${dayL.map((t) => tRow(t, today, chief)).join("")}${dayL.length + dayD.length ? "" : '<div class="small faint" style="padding:6px 16px 14px">На этот день ничего нет.</div>'}</div>`;
 }
 
 async function viewTaskForm(view, id) {
   const { chief, staff, today } = await loadTasks();
   const t = id ? (await api("GET", "tasks/" + id)).item : null;
-  const v = t || { title: "", descr: "", due: addIso(today, 3), cat: "", prio: "normal", repeat: "none", assignee: me.login };
+  const pre = !t && taskPrefill; taskPrefill = null;
+  const v = t || { title: "", descr: "", due: addIso(today, 3), cat: "", prio: "normal", repeat: "none", assignee: me.login, ...(pre || {}) };
+  if (pre && !pre.assignee) v.assignee = me.login;
   view.innerHTML = `
   <div class="row" style="margin-bottom:10px"><a class="back" href="${t ? "#/task/" + esc(t.id) : "#/tasks"}">← Назад</a></div>
   <div class="head"><div class="stack" style="gap:2px"><h1>${t ? "Изменить задачу " + tNo(t.no) : "Новая задача"}</h1>
     <p class="muted small">${chief ? "Поручите задачу бухгалтеру. Для отчётов и налогов поставьте повтор — после выполнения сайт сам создаст задачу на следующий период." : "Личная задача-напоминание. Задачи другим сотрудникам ставит главный бухгалтер."}</p></div></div>
   <form id="tf" class="grid2" style="align-items:start">
     <div class="card pad stack">
-      ${!t ? `<div class="f"><span>Быстрые шаблоны</span><div class="row" style="gap:6px">${T_TPL.map((x, i) => `<button type="button" class="btn sm tpl" data-tpl="${i}">${esc(x.title)}</button>`).join("")}</div></div>` : ""}
+      ${pre ? `<div class="note">🗓 Задача по сроку отчёта. Повтор не нужен — следующий срок сайт покажет сам.</div>` : ""}${!t && !pre ? `<div class="f"><span>Быстрые шаблоны</span><div class="row" style="gap:6px">${T_TPL.map((x, i) => `<button type="button" class="btn sm tpl" data-tpl="${i}">${esc(x.title)}</button>`).join("")}</div></div>` : ""}
       <label class="f">Что сделать<input class="i" name="title" maxlength="200" value="${esc(v.title)}" placeholder="Например: Сдать ФНО 300.00 за 4 квартал" required></label>
       <label class="f">Подробности<textarea class="i" name="descr" placeholder="Что именно, где взять данные, на что обратить внимание">${esc(v.descr)}</textarea></label>
       <label class="f">Раздел<select class="i" name="cat"><option value="">—</option>${T_CATS.map((c) => `<option ${c === v.cat ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
@@ -1573,7 +1586,7 @@ async function viewTaskForm(view, id) {
       ${chief ? `<label class="f">Исполнитель<select class="i" name="assignee">${staff.map((u) => `<option value="${esc(u.login)}" ${u.login === v.assignee ? "selected" : ""}>${esc(u.name)}${u.position ? " — " + esc(u.position) : ""}</option>`).join("")}</select></label>` : ""}
       <label class="f">Срок<input class="i" type="date" name="due" value="${esc(v.due)}" required></label>
       <div class="f"><span>Важность</span><div class="seg"><label><input type="radio" name="prio" value="normal" ${v.prio !== "high" ? "checked" : ""}><span>Обычная</span></label><label><input type="radio" name="prio" value="high" ${v.prio === "high" ? "checked" : ""}><span>❗ Важная</span></label></div></div>
-      <label class="f">Повтор<select class="i" name="repeat">${Object.entries(T_REP).map(([k, l]) => `<option value="${k}" ${k === v.repeat ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="f" ${pre ? "hidden" : ""}>Повтор<select class="i" name="repeat">${Object.entries(T_REP).map(([k, l]) => `<option value="${k}" ${k === v.repeat ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <div class="small muted" id="trep"></div>
       ${t ? `<label class="f">Что изменили (необязательно)<input class="i" name="why" placeholder="Например: перенесли срок по просьбе налогового консультанта"></label>` : ""}
       <div class="err" hidden></div>
@@ -1597,7 +1610,7 @@ async function viewTaskForm(view, id) {
   };
   f.onsubmit = (e) => e.preventDefault();
   $("#tsend").onclick = (e) => busy(e.currentTarget, async () => {
-    const b = { title: f.title.value, descr: f.descr.value, cat: f.cat.value, due: f.due.value, prio: f.prio.value, repeat: f.repeat.value, assignee: f.assignee ? f.assignee.value : me.login, files: ids, why: f.why ? f.why.value : "" };
+    const b = { title: f.title.value, descr: f.descr.value, cat: f.cat.value, due: f.due.value, prio: f.prio.value, repeat: f.repeat.value, assignee: f.assignee ? f.assignee.value : me.login, files: ids, why: f.why ? f.why.value : "", dlKey: pre ? pre.dlKey : "" };
     try {
       const { item } = await api("POST", t ? "tasks/" + t.id + "/update" : "tasks", b);
       cache.tasks = null; toast(t ? "Сохранено" : "Задача поставлена"); location.hash = "#/task/" + item.id;
@@ -1679,6 +1692,140 @@ async function viewTaskDetail(view, id, seq) {
     if (ok === null) return;
     try { await api("POST", "tasks/" + t.id + "/delete", {}); cache.tasks = null; toast("Удалено"); location.hash = "#/tasks"; } catch (x) { toast(x.message); }
   };
+}
+
+// ---------- сроки отчётов: налоговая, банк, статистика — регулярные даты в календаре ----------
+const DL_TO = { "Налоговая": "🏛", "Банк": "🏦", "Статистика": "📊", "Учредители": "👥", "Другое": "📄" };
+const MONTHS_GEN = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+let taskPrefill = null;
+function dlRule(d) {
+  const sh = d.shift ? "" : "";
+  if (d.freq === "monthly") return `ежемесячно, до ${d.day} числа ${d.after ? (d.after === 1 ? "следующего месяца" : "через " + d.after + " мес.") : "того же месяца"}${sh}`;
+  if (d.freq === "quarterly") return `ежеквартально, до ${d.day} числа ${d.after ? d.after + "-го месяца после квартала" : "последнего месяца квартала"}`;
+  if (d.freq === "yearly") return `ежегодно, до ${String(d.day).padStart(2, "0")}.${String(d.month).padStart(2, "0")}`;
+  return "разово, " + ymd(d.date);
+}
+// Все сроки отчёта в диапазоне дат [from, to] (ISO). Выходные переносятся на понедельник.
+function dlOcc(d, from, to) {
+  const out = [];
+  const mk = (y, m, day, per) => {
+    const last = new Date(y, m + 1, 0).getDate();
+    const dt0 = new Date(y, m, Math.min(day, last));
+    const orig = isoDay(dt0);
+    if (d.shift) { const wd = dt0.getDay(); if (wd === 6) dt0.setDate(dt0.getDate() + 2); if (wd === 0) dt0.setDate(dt0.getDate() + 1); }
+    const k = isoDay(dt0);
+    if (k >= from && k <= to) out.push({ d, date: k, moved: k !== orig, per, key: d.id + ":" + orig });
+  };
+  const [fy] = from.split("-").map(Number), [ty] = to.split("-").map(Number);
+  if (d.freq === "once") { if (d.date >= from && d.date <= to) out.push({ d, date: d.date, per: "", key: d.id + ":" + d.date }); return out; }
+  for (let y = fy - 1; y <= ty + 1; y++) {
+    if (d.freq === "monthly") for (let m = 0; m < 12; m++) mk(y, m + d.after, d.day, "за " + MONTHS_GEN[m] + (m === 11 || d.after === 0 ? "" : "") + " " + y);
+    if (d.freq === "quarterly") for (let q = 0; q < 4; q++) mk(y, q * 3 + 2 + d.after, d.day, "за " + (q + 1) + " квартал " + y);
+    if (d.freq === "yearly") mk(y, d.month - 1, d.day, "за " + (y - 1) + " год");
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+const dlAll = (from, to) => (cache.tasks?.deadlines || []).flatMap((d) => dlOcc(d, from, to)).sort((a, b) => a.date.localeCompare(b.date));
+const dlTask = (o) => (cache.tasks?.items || []).find((t) => t.dlKey === o.key);
+const staffName = (login) => (cache.tasks?.staff || []).find((u) => u.login === login)?.name || "";
+function dlAssign(o) {
+  taskPrefill = { title: `${o.d.name} ${o.per}`.trim(), cat: o.d.to === "Налоговая" ? "Налоговая отчётность" : o.d.to === "Статистика" ? "Статистическая отчётность" : o.d.to === "Банк" ? "Банк и платежи" : "", due: o.date, assignee: o.d.owner || "", descr: [o.d.to !== "Другое" ? "Куда: " + o.d.to : "", o.d.note].filter(Boolean).join("\n"), dlKey: o.key };
+  location.hash = "#/tasknew";
+}
+function dlStatus(o, today, chief) {
+  const t = dlTask(o);
+  if (t) return `<a href="#/task/${esc(t.id)}" class="nowrap">${tPill(t.status)} <span class="small muted">${esc(t.assigneeName.split(" ")[0])}</span></a>`;
+  if (chief) return `<button class="btn sm" data-dla="${esc(o.key)}">＋ Поручить</button>`;
+  return `<span class="small faint">задача не поставлена</span>`;
+}
+function dlPanel(today, chief) {
+  const list = dlAll(addIso(today, -10), addIso(today, 35)).filter((o) => o.date >= today || (dlTask(o)?.status !== "done"));
+  if (!(cache.tasks?.deadlines || []).length) return chief ? `<div class="card pad" style="margin-top:14px"><div class="row" style="justify-content:space-between"><div><h2>Сроки отчётов</h2><div class="small muted">Внесите регулярные сроки: налоговая, банк, статистика. Они появятся в календаре.</div></div><a class="btn" href="#/deadlines">＋ Добавить сроки</a></div></div>` : "";
+  return `<div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;padding:12px 16px 4px"><h2>Ближайшие сроки отчётов</h2>${chief ? `<a class="btn sm" href="#/deadlines">⚙ Все сроки</a>` : ""}</div>
+    ${list.length ? list.map((o) => {
+      const left = Math.round((Date.parse(o.date) - Date.parse(today)) / 864e5), t = dlTask(o);
+      const late = left < 0 && t?.status !== "done";
+      return `<div class="dlrow ${late ? "late" : ""}"><span class="dld"><b>${ymd(o.date).slice(0, 5)}</b><span class="small ${late ? "" : "muted"}">${late ? "просрочено " + -left + " дн." : left === 0 ? "сегодня" : left === 1 ? "завтра" : "через " + left + " дн."}</span></span>
+        <span class="tmain"><b>${DL_TO[o.d.to] || "📄"} ${esc(o.d.name)}</b><span class="small muted">${esc(o.per)}${o.d.to !== "Другое" ? " · " + esc(o.d.to) : ""}${o.moved ? " · перенесено с выходного" : ""}${o.d.owner ? " · отвечает " + esc(staffName(o.d.owner) || o.d.owner) : ""}</span></span>
+        <span class="dls">${dlStatus(o, today, chief)}</span></div>`;
+    }).join("") : '<div class="small faint" style="padding:6px 16px 14px">В ближайший месяц сроков нет.</div>'}</div>`;
+}
+function dlWire() {
+  $$("[data-dla]").forEach((b) => (b.onclick = (e) => {
+    if (innerWidth <= 720 && b.closest(".calg")) return;
+    e.preventDefault(); e.stopPropagation();
+    const o = dlAll(addIso(todayIso(), -400), addIso(todayIso(), 400)).find((x) => x.key === b.dataset.dla);
+    if (o) dlAssign(o);
+  }));
+}
+
+async function viewDeadlines(view) {
+  await loadTasks();
+  const { staff, today } = cache.tasks;
+  const items = [...(cache.tasks.deadlines || [])];
+  const next = (d) => dlOcc(d, today, addIso(today, 800))[0];
+  const draw = () => {
+    view.innerHTML = `
+    <div class="row" style="margin-bottom:10px"><a class="back" href="#/tasks">← Задачи</a></div>
+    <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Сроки отчётов</h1>
+      <p class="muted small">Регулярные сроки сдачи отчётов и уплаты: налоговая, банк, статистика, учредители. Вносятся один раз — сайт сам показывает их в календаре каждый месяц, квартал или год. Если срок выпадает на субботу или воскресенье, он переносится на понедельник (праздники учитывайте сами).</p></div>
+      <button class="btn primary" id="dladd">＋ Срок</button></div>
+    <div class="card">${items.length ? `<table class="t"><thead><tr><th>Отчёт</th><th>Куда</th><th>Когда</th><th>Ближайший срок</th><th>Ответственный</th><th></th></tr></thead><tbody>
+      ${items.map((d, i) => { const n = next(d); return `<tr style="cursor:default"><td><b>${esc(d.name)}</b>${d.note ? `<div class="small muted">${esc(d.note)}</div>` : ""}</td><td class="nowrap">${DL_TO[d.to] || ""} ${esc(d.to)}</td><td class="small">${esc(dlRule(d))}</td>
+        <td class="nowrap">${n ? `<b>${ymd(n.date)}</b><div class="small muted">${esc(n.per)}</div>` : "—"}</td><td class="small">${esc(staffName(d.owner) || "—")}</td>
+        <td class="nowrap" style="text-align:right"><button class="btn sm" data-ed="${i}">✎</button> <button class="btn sm no" data-rm="${i}">✕</button></td></tr>`; }).join("")}
+      </tbody></table>` : `<div class="empty"><div class="big">🗓</div>Сроков пока нет. Нажмите «＋ Срок».</div>`}</div>`;
+    $("#dladd").onclick = () => edit(-1);
+    $$("[data-ed]").forEach((b) => (b.onclick = () => edit(+b.dataset.ed)));
+    $$("[data-rm]").forEach((b) => (b.onclick = async () => {
+      const ok = await ask("Удалить срок «" + items[b.dataset.rm].name + "»?", "Он пропадёт из календаря. Уже поставленные задачи останутся.", null, "Удалить");
+      if (ok === null) return;
+      const was = items.splice(+b.dataset.rm, 1);
+      if (!(await save())) items.splice(+b.dataset.rm, 0, ...was);
+      draw();
+    }));
+  };
+  const save = async () => {
+    try { const r = await api("POST", "deadlines", { items }); cache.tasks.deadlines = r.items; items.splice(0, items.length, ...r.items); toast("Сохранено"); return true; } catch (x) { toast(x.message); return false; }
+  };
+  const edit = (i) => {
+    const d = i >= 0 ? items[i] : { name: "", to: "Налоговая", freq: "quarterly", day: 15, after: 2, month: 3, date: "", shift: true, owner: "", note: "" };
+    const m = modal(`<h2>${i >= 0 ? "Изменить срок" : "Новый срок отчёта"}</h2>
+      <form id="dlf" class="stack">
+      <label class="f">Отчёт или платёж<input class="i" name="name" value="${esc(d.name)}" placeholder="Например: ФНО 300.00 (НДС)" required></label>
+      <div class="grid2"><label class="f">Куда<select class="i" name="to">${Object.keys(DL_TO).map((k) => `<option ${k === d.to ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+      <label class="f">Как часто<select class="i" name="freq">${[["monthly", "Каждый месяц"], ["quarterly", "Каждый квартал"], ["yearly", "Каждый год"], ["once", "Один раз"]].map(([k, l]) => `<option value="${k}" ${k === d.freq ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+      <div class="terms-row" id="dlrule"></div>
+      <label class="check small"><input type="checkbox" name="shift" ${d.shift ? "checked" : ""}><span>Если срок в субботу или воскресенье — перенести на понедельник</span></label>
+      <label class="f">Ответственный (необязательно)<select class="i" name="owner"><option value="">—</option>${staff.map((u) => `<option value="${esc(u.login)}" ${u.login === d.owner ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select></label>
+      <label class="f">Заметка (необязательно)<input class="i" name="note" value="${esc(d.note)}" placeholder="Например: сдаётся через кабинет налогоплательщика"></label>
+      <div class="small muted" id="dlprev"></div>
+      <div class="err" hidden></div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="dlc">Отмена</button><button class="btn primary" id="dlo">Сохранить</button></div></form>`);
+    const f = $("#dlf");
+    const ruleHtml = () => {
+      const v = f.freq.value;
+      $("#dlrule").innerHTML = v === "monthly" ? `до <input class="i mini" name="day" value="${d.day}"> числа <select class="i" name="after" style="width:auto"><option value="0" ${d.after == 0 ? "selected" : ""}>того же месяца</option><option value="1" ${d.after == 1 ? "selected" : ""}>следующего месяца</option><option value="2" ${d.after == 2 ? "selected" : ""}>через 2 месяца</option></select>`
+        : v === "quarterly" ? `до <input class="i mini" name="day" value="${d.day}"> числа <select class="i" name="after" style="width:auto"><option value="0" ${d.after == 0 ? "selected" : ""}>последнего месяца квартала</option><option value="1" ${d.after == 1 ? "selected" : ""}>1-го месяца после квартала</option><option value="2" ${d.after == 2 ? "selected" : ""}>2-го месяца после квартала</option><option value="3" ${d.after == 3 ? "selected" : ""}>3-го месяца после квартала</option></select>`
+        : v === "yearly" ? `до <input class="i mini" name="day" value="${d.day}"> <select class="i" name="month" style="width:auto">${MONTHS_GEN.map((x, k) => `<option value="${k + 1}" ${d.month == k + 1 ? "selected" : ""}>${["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"][k]}</option>`).join("")}</select> каждого года`
+        : `дата <input class="i" type="date" name="date" value="${esc(d.date || today)}" style="width:auto">`;
+      $$("#dlrule input, #dlrule select").forEach((x) => (x.oninput = x.onchange = () => { Object.assign(d, read()); prev(); }));
+    };
+    const read = () => ({ ...d, name: f.name.value, to: f.to.value, freq: f.freq.value, day: f.day ? +f.day.value : d.day, after: f.after ? +f.after.value : d.after, month: f.month ? +f.month.value : d.month, date: f.date ? f.date.value : d.date, shift: f.shift.checked, owner: f.owner.value, note: f.note.value });
+    const prev = () => { const n = dlOcc(read(), today, addIso(today, 800)).slice(0, 3); $("#dlprev").textContent = n.length ? "Ближайшие сроки: " + n.map((o) => ymd(o.date) + (o.per ? " (" + o.per + ")" : "")).join(", ") : ""; };
+    f.freq.onchange = () => { Object.assign(d, read()); ruleHtml(); prev(); };
+    f.shift.onchange = prev;
+    ruleHtml(); prev();
+    $("#dlc").onclick = m.close;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const v = read();
+      if (!v.name.trim()) { showErr($("#dlf .err"), new Error("Укажите название.")); return; }
+      if (i >= 0) items[i] = v; else items.push(v);
+      if (await save()) { m.close(); draw(); } else if (i < 0) items.pop();
+    };
+  };
+  draw();
 }
 
 // ---------- дебиторка: счета клиентам и поступления ----------
@@ -2100,7 +2247,7 @@ window.addEventListener("hashchange", router);
 setInterval(async () => {
   if (!me || document.hidden) return;
   const route = location.hash.slice(2).split("/")[0];
-  if (["new", "edit", "req", "users", "arnew", "aredit", "ard", "cash", "ar", "tasks", "tasknew", "taskedit", "task"].includes(route)) return;
+  if (["new", "edit", "req", "users", "arnew", "aredit", "ard", "cash", "ar", "tasks", "tasknew", "taskedit", "task", "deadlines"].includes(route)) return;
   if ($(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
   try { const before = JSON.stringify(cache.requests); await loadRequests(true); if (JSON.stringify(cache.requests) !== before) router(); } catch {}
 }, 60000);

@@ -155,11 +155,26 @@ function nextDue(due, repeat) {
   t.setUTCDate(Math.min(d, last));
   return t.toISOString().slice(0, 10);
 }
+const DL_TO = ["Налоговая", "Банк", "Статистика", "Учредители", "Другое"];
+const DL_FREQ = ["monthly", "quarterly", "yearly", "once"];
+function readDeadline(d) {
+  const name = clean(d.name, 200);
+  if (!name) bad("Укажите название отчёта.");
+  const freq = DL_FREQ.includes(d.freq) ? d.freq : "monthly";
+  const out = {
+    id: ID_RE.test(String(d.id || "")) ? d.id : newId(), name, to: DL_TO.includes(d.to) ? d.to : "Другое",
+    freq, day: intIn(d.day, 1, 31, 15), after: intIn(d.after, 0, 3, 1), month: intIn(d.month, 1, 12, 3),
+    date: DATE_RE.test(String(d.date || "")) ? d.date : "", shift: d.shift !== false,
+    owner: LOGIN_RE.test(String(d.owner || "")) ? d.owner : "", note: clean(d.note, 500), lead: intIn(d.lead, 0, 60, 5),
+  };
+  if (freq === "once" && !out.date) bad("Укажите дату для разового срока.");
+  return out;
+}
 const taskSum = (t) => ({
   id: t.id, no: t.no, title: t.title, due: t.due, cat: t.cat, prio: t.prio, repeat: t.repeat, status: t.status,
   assignee: t.assignee, assigneeName: t.assigneeName, author: t.author, authorName: t.authorName,
   created: t.created, updated: t.updated, doneAt: t.doneAt || 0, doneLate: !!t.doneLate, files: (t.files || []).length,
-  comments: (t.history || []).filter((h) => h.action === "comment").length,
+  comments: (t.history || []).filter((h) => h.action === "comment").length, dlKey: t.dlKey || "",
 });
 // ---- дебиторка ----
 const TZ = process.env.TIME_ZONE || "Asia/Almaty";
@@ -680,7 +695,8 @@ export default async (req) => {
       if (!seesTasks(me)) return fail(403, "forbidden", "Задачи доступны финотделу.");
       const list = (await readAllReqs(st, "task/")).filter((t) => canSeeTask(me, t)).map(taskSum);
       const staff = isChief(me) ? (await allUsers(st)).filter((u) => !u.blocked && (u.accountant || u.admin)).map((u) => ({ login: u.login, name: u.name, position: u.position || "" })).sort((a, b) => a.name.localeCompare(b.name, "ru")) : [];
-      return json({ items: list, today: todayIso(), chief: isChief(me), staff });
+      const dl = (await st.get("meta/deadlines", { type: "json" })) || { items: [] };
+      return json({ items: list, today: todayIso(), chief: isChief(me), staff, deadlines: dl.items });
     }
     if (path === "tasks" && m === "POST") {
       if (!seesTasks(me)) return fail(403, "forbidden", "Задачи доступны финотделу.");
@@ -693,11 +709,19 @@ export default async (req) => {
         if (!who || who.blocked) bad("Нет такого сотрудника.");
       }
       const files = Array.isArray(body.files) && body.files.length ? await takeFiles(st, me, body.files) : [];
-      const t = { id: newId(), no: await nextNo(st, "meta/taskcounter"), ...f, files, status: "new",
+      const dlKey = /^[a-z0-9]{10,40}:\d{4}-\d{2}-\d{2}$/.test(String(body.dlKey || "")) ? body.dlKey : "";
+      const t = { id: newId(), no: await nextNo(st, "meta/taskcounter"), ...f, files, status: "new", dlKey,
         assignee: who.login, assigneeName: who.name, author: me.login, authorName: me.name, history: [], created: Date.now() };
       log(t, me, "t_created", who.login !== me.login ? "Исполнитель: " + who.name : "");
       await st.setJSON("task/" + t.id, t, { onlyIfNew: true });
       return json({ item: t });
+    }
+    if (path === "deadlines" && m === "POST") {
+      if (!isChief(me)) return fail(403, "forbidden", "Сроки отчётов ведёт главный бухгалтер.");
+      if (!Array.isArray(body.items) || body.items.length > 200) bad("Неверный список.");
+      const items = body.items.map(readDeadline);
+      await st.setJSON("meta/deadlines", { items, at: Date.now(), by: me.login });
+      return json({ items });
     }
     if (parts[0] === "tasks" && parts[1]) {
       if (!seesTasks(me)) return fail(403, "forbidden", "Задачи доступны финотделу.");
