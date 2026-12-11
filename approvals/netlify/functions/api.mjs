@@ -4,6 +4,7 @@
 //          req/<id>        — заявка (счёт): поля, файлы, согласующие, история, оплата
 //          files/<id>      — файл (скан счёта или платёжка), метаданные: имя, тип, владелец
 //          meta/counter    — сквозной номер заявок
+//          task/<id>       — задача финотдела: что сделать, исполнитель, срок, повтор, статус
 //          ar/<id>         — дебиторка: счёт, выставленный клиенту, условия оплаты, АВР, поступления
 //          meta/arcounter  — номер счетов клиентам;  meta/cash — остаток денег на счетах (для прогноза)
 //
@@ -129,6 +130,37 @@ async function readAllReqs(st, prefix = "req/") {
   }
   return out;
 }
+
+// ---- задачи финотдела ----
+const TASK_ST = { new: "Новая", work: "В работе", check: "На проверке", done: "Готово" };
+const REPEATS = { none: "Без повтора", monthly: "Каждый месяц", quarterly: "Каждый квартал", yearly: "Каждый год" };
+const isChief = (u) => !!(u.admin || (u.accountant && u.approver));
+const seesTasks = (u) => !!(u.admin || u.accountant);
+const canSeeTask = (u, t) => isChief(u) || t.assignee === u.login || t.author === u.login;
+function readTask(b) {
+  const title = clean(b.title, 200);
+  if (!title) bad("Напишите, что нужно сделать.");
+  if (!DATE_RE.test(String(b.due || ""))) bad("Укажите срок.");
+  return {
+    title, descr: clean(b.descr, 3000), due: b.due, cat: clean(b.cat, 60),
+    prio: b.prio === "high" ? "high" : "normal",
+    repeat: REPEATS[b.repeat] ? b.repeat : "none",
+  };
+}
+function nextDue(due, repeat) {
+  const [y, m, d] = due.split("-").map(Number);
+  const add = repeat === "monthly" ? 1 : repeat === "quarterly" ? 3 : 12;
+  const t = new Date(Date.UTC(y, m - 1 + add, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last));
+  return t.toISOString().slice(0, 10);
+}
+const taskSum = (t) => ({
+  id: t.id, no: t.no, title: t.title, due: t.due, cat: t.cat, prio: t.prio, repeat: t.repeat, status: t.status,
+  assignee: t.assignee, assigneeName: t.assigneeName, author: t.author, authorName: t.authorName,
+  created: t.created, updated: t.updated, doneAt: t.doneAt || 0, doneLate: !!t.doneLate, files: (t.files || []).length,
+  comments: (t.history || []).filter((h) => h.action === "comment").length,
+});
 // ---- дебиторка ----
 const TZ = process.env.TIME_ZONE || "Asia/Almaty";
 const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -642,6 +674,110 @@ export default async (req) => {
         return json({ ok: true });
       } else return fail(404, "not_found", "Нет такого адреса.");
       return json({ item: { ...r, calc: arCalc(r, todayIso()) } });
+    }
+
+    if (path === "tasks" && m === "GET") {
+      if (!seesTasks(me)) return fail(403, "forbidden", "Задачи доступны финотделу.");
+      const list = (await readAllReqs(st, "task/")).filter((t) => canSeeTask(me, t)).map(taskSum);
+      const staff = isChief(me) ? (await allUsers(st)).filter((u) => !u.blocked && (u.accountant || u.admin)).map((u) => ({ login: u.login, name: u.name, position: u.position || "" })).sort((a, b) => a.name.localeCompare(b.name, "ru")) : [];
+      return json({ items: list, today: todayIso(), chief: isChief(me), staff });
+    }
+    if (path === "tasks" && m === "POST") {
+      if (!seesTasks(me)) return fail(403, "forbidden", "Задачи доступны финотделу.");
+      const f = readTask(body);
+      let who = me;
+      if (body.assignee && norm(body.assignee) !== me.login) {
+        if (!isChief(me)) bad("Поручать задачи другим может главный бухгалтер.");
+        const l = norm(body.assignee);
+        who = LOGIN_RE.test(l) ? await st.get("users/" + l, { type: "json" }) : null;
+        if (!who || who.blocked) bad("Нет такого сотрудника.");
+      }
+      const files = Array.isArray(body.files) && body.files.length ? await takeFiles(st, me, body.files) : [];
+      const t = { id: newId(), no: await nextNo(st, "meta/taskcounter"), ...f, files, status: "new",
+        assignee: who.login, assigneeName: who.name, author: me.login, authorName: me.name, history: [], created: Date.now() };
+      log(t, me, "t_created", who.login !== me.login ? "Исполнитель: " + who.name : "");
+      await st.setJSON("task/" + t.id, t, { onlyIfNew: true });
+      return json({ item: t });
+    }
+    if (parts[0] === "tasks" && parts[1]) {
+      if (!seesTasks(me)) return fail(403, "forbidden", "Задачи доступны финотделу.");
+      const id = parts[1], action = parts[2] || "", key = "task/" + id;
+      if (!ID_RE.test(id)) return fail(404, "not_found", "Задача не найдена.");
+      const load = async () => {
+        const t = await st.get(key, { type: "json" });
+        if (!t || !canSeeTask(me, t)) throw new HttpError(404, "not_found", "Задача не найдена.");
+        return t;
+      };
+      const boss = (t) => isChief(me) || t.author === me.login;
+      if (m === "GET" && !action) return json({ item: await load() });
+      if (m === "GET" && action === "file" && parts[3]) {
+        const t = await load();
+        const f = (t.files || []).find((x) => x.id === parts[3]);
+        if (!f) return fail(404, "not_found", "Файл не найден.");
+        return sendFile(st, f, !url.searchParams.has("dl"));
+      }
+      if (m !== "POST") return fail(404, "not_found", "Нет такого адреса.");
+      await load();
+      const add = Array.isArray(body.files) && body.files.length ? await takeFiles(st, me, body.files) : [];
+      let t, spawned = null;
+      if (action === "status") {
+        const to = String(body.status || "");
+        if (!TASK_ST[to]) bad("Неверный статус.");
+        const text = clean(body.comment, 2000);
+        t = await mutate(st, key, (t) => {
+          const mine = t.assignee === me.login;
+          if (!mine && !boss(t)) throw new HttpError(403, "forbidden", "Статус меняет исполнитель или главный бухгалтер.");
+          if (to === "done" && !boss(t) && t.author !== t.assignee) throw new HttpError(403, "forbidden", "Отправьте задачу на проверку — закрывает главный бухгалтер.");
+          if (to === t.status) return;
+          const back = t.status === "check" && to === "work";
+          if (back && !text) bad("Напишите, что исправить.");
+          const was = t.status;
+          t.status = to;
+          if (to === "done") { t.doneAt = Date.now(); t.doneLate = todayIso() > t.due; } else t.doneAt = 0;
+          if (add.length) t.files = [...(t.files || []), ...add];
+          log(t, me, back ? "t_returned" : "t_" + to, text);
+          if (to === "done" && was !== "done" && t.repeat !== "none" && !t.nextId) t.nextId = newId();
+        });
+        if (t.status === "done" && t.repeat !== "none" && t.nextId && !(await st.get("task/" + t.nextId, { type: "json" }))) {
+          spawned = { id: t.nextId, no: await nextNo(st, "meta/taskcounter"), title: t.title, descr: t.descr, due: nextDue(t.due, t.repeat), cat: t.cat, prio: t.prio, repeat: t.repeat,
+            files: [], status: "new", assignee: t.assignee, assigneeName: t.assigneeName, author: t.author, authorName: t.authorName, prevId: t.id, history: [], created: Date.now() };
+          log(spawned, me, "t_repeat", "Повтор задачи № " + t.no);
+          await st.setJSON("task/" + spawned.id, spawned, { onlyIfNew: true });
+        }
+      } else if (action === "update") {
+        const f = readTask(body);
+        let who = null;
+        if (body.assignee) {
+          const l = norm(body.assignee);
+          who = LOGIN_RE.test(l) ? await st.get("users/" + l, { type: "json" }) : null;
+          if (!who) bad("Нет такого сотрудника.");
+        }
+        t = await mutate(st, key, (t) => {
+          if (!boss(t)) throw new HttpError(403, "forbidden", "Изменить может главный бухгалтер или автор задачи.");
+          if (who && who.login !== t.assignee) {
+            if (!isChief(me) && who.login !== me.login) bad("Поручать задачи другим может главный бухгалтер.");
+            t.assignee = who.login; t.assigneeName = who.name;
+          }
+          const moved = f.due !== t.due ? "Срок: " + t.due.split("-").reverse().join(".") + " → " + f.due.split("-").reverse().join(".") : "";
+          Object.assign(t, f);
+          if (add.length) t.files = [...(t.files || []), ...add];
+          log(t, me, "t_edited", [moved, clean(body.why, 300)].filter(Boolean).join(". "));
+        });
+      } else if (action === "comment") {
+        const text = clean(body.text, 2000);
+        if (!text && !add.length) bad("Пустой комментарий.");
+        t = await mutate(st, key, (t) => {
+          if (add.length) t.files = [...(t.files || []), ...add];
+          log(t, me, "comment", text + (add.length ? (text ? " " : "") + "📎 " + add.map((f) => f.name).join(", ") : ""));
+        });
+      } else if (action === "delete") {
+        const cur = await load();
+        if (!isChief(me) && cur.author !== me.login) return fail(403, "forbidden", "Удалить может главный бухгалтер.");
+        for (const f of cur.files || []) await st.delete("files/" + f.id);
+        await st.delete(key);
+        return json({ ok: true });
+      } else return fail(404, "not_found", "Нет такого адреса.");
+      return json({ item: t, spawned });
     }
 
     if (path.startsWith("admin/")) {

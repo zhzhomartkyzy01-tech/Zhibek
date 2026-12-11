@@ -78,7 +78,7 @@ main{max-width:1240px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-le
 .btn:disabled{opacity:.55;cursor:default}
 
 /* forms */
-label.f{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--muted)}
+label.f,div.f{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--muted)}
 label.f .req{color:var(--red)}
 input.i,select.i,textarea.i{width:100%;border:1px solid var(--line-2);border-radius:10px;padding:10px 12px;background:#fff;font-size:15px;color:var(--ink);font-weight:400}
 textarea.i{min-height:80px;resize:vertical}
@@ -275,6 +275,35 @@ a.mrow:hover{background:#fafcfb}
 .cbar i{display:block;height:100%;border-radius:4px}
 .cbar.in i{background:#3fa66a}.cbar.out i{background:#e0574b}
 .t.cf tr.neg td{background:#fff4f2}
+.tgrp{border-bottom:1px solid var(--line)}.tgrp:last-child{border-bottom:0}
+.tgh{font-weight:700;padding:12px 16px 6px;font-size:13px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted)}
+.tgrp.red .tgh{color:var(--red)}.tgrp.dn .tgh{color:var(--green)}
+.trow{display:grid;grid-template-columns:28px minmax(0,1fr) 150px 150px 120px;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+.trow:hover{background:#fafbfa}.trow.late{background:#fff7f5}
+.trow.done .tmain b{color:var(--muted);text-decoration:line-through;font-weight:600}
+.tic{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:var(--red)}
+.trow.done .tic{background:var(--green);border-color:var(--green);color:#fff}
+.tmain{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tmain b{overflow:hidden;text-overflow:ellipsis}
+.tst{text-align:right}
+.ppl{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.pcard{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.pcard.on{border-color:var(--pine);box-shadow:0 0 0 2px var(--pine) inset}
+.pnums{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;margin-top:4px}
+.calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.cwd{font-size:12px;font-weight:700;color:var(--muted);padding:6px 8px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--gray-bg)}
+.cd{min-height:96px;padding:4px 5px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:3px;min-width:0}
+.cd.out{background:#fafbfa}.cd.out .cdn{color:var(--faint)}.cd.we{background:#fbfbf9}
+.cd{cursor:pointer}.cd.sel{background:#eef5f1}.cd.now{box-shadow:inset 0 0 0 2px #ffd400;background:#fffbe6}
+.cdn{font-size:12px;font-weight:700}
+.tchip{display:block;font-size:11.5px;line-height:1.3;padding:3px 6px;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;color:#16221e;border-left:3px solid}
+.tchip i{font-style:normal;opacity:.65;margin-left:4px}
+.c-new{background:#eef0ef;border-color:#9aa39f}.c-work{background:#e8f0fd;border-color:#3b6fd8}.c-check{background:#fff5da;border-color:#e0a400}
+.c-done{background:#e6f5ec;border-color:#2f9a5d;color:#5b6863}.c-late{background:#fde8e5;border-color:#d8433a}
+i.lg{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border-left:3px solid}
+.tdet{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:980px){.tdet{grid-template-columns:1fr}}
+@media (max-width:720px){.trow{grid-template-columns:24px minmax(0,1fr) auto;padding:10px 12px}.trow .twho{display:none}.trow .tst{grid-column:2/-1;text-align:left}.calg .tchip i{display:none}.cd{min-height:58px;padding:3px}.tchip{font-size:0;height:6px;padding:0;border-left:0;border-radius:3px}.c-new{background:#9aa39f}.c-work{background:#3b6fd8}.c-check{background:#e0a400}.c-done{background:#2f9a5d}.c-late{background:#d8433a}}
 .mlbl{display:none}
 @media (max-width:520px){.t.cf thead{display:none}.t.cf,.t.cf tbody{display:block}.t.cf tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 8px;border-bottom:1px solid var(--line)}.t.cf td{display:block;border:0;padding:0;text-align:left}.t.cf td:first-child{grid-column:1/-1}.t.cf tr.neg{background:#fff4f2}.mlbl{display:block;font-size:11px;color:var(--muted);font-family:inherit;font-weight:400}}
 .kind{display:inline-block;background:#efe7ff;color:#5b3cc4;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.03em;padding:1px 6px;margin-right:6px;vertical-align:1px}
@@ -300,7 +329,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const TOKEN_KEY = "appr_token";
 let token = localStorage.getItem(TOKEN_KEY);
 let me = null;
-let cache = { requests: null, approvers: null, ar: null };
+let cache = { requests: null, approvers: null, ar: null, tasks: null };
 const CUR = { KZT: "₸", USD: "$", EUR: "€", RUB: "₽", CNY: "¥" };
 const STATUS = { pending: "На согласовании", rejected: "Отклонён", approved: "Согласован · к оплате", paid: "Оплачен", cancelled: "Отозван" };
 const URG = { normal: "Обычная", urgent: "Срочно", asap: "Очень срочно" };
@@ -349,7 +378,7 @@ async function api(method, path, body, opts = {}) {
   return data;
 }
 function logout(silent) {
-  token = null; me = null; cache = { requests: null, approvers: null, ar: null };
+  token = null; me = null; cache = { requests: null, approvers: null, ar: null, tasks: null };
   localStorage.removeItem(TOKEN_KEY);
   if (!silent) location.hash = "";
   renderAuth();
@@ -452,7 +481,9 @@ function counts() {
   const pay = list.filter((r) => r.status === "approved").length;
   const fix = list.filter((r) => r.author === me.login && r.status === "rejected").length;
   const arOver = (cache.ar?.items || []).filter((r) => r.state === "overdue" && (me.accountant || r.owner === me.login)).length;
-  return { inbox, pay, fix, arOver };
+  const tc = cache.tasks, tToday = tc?.today || "";
+  const tasks = (tc?.items || []).filter((t) => t.status !== "done" && ((t.assignee === me.login && t.due <= tToday && t.status !== "check") || (tc.chief && t.status === "check"))).length;
+  return { inbox, pay, fix, arOver, tasks };
 }
 function renderShell() {
   const c = counts();
@@ -461,6 +492,7 @@ function renderShell() {
     me.approver ? ["inbox", "На согласование", c.inbox] : null,
     ["mine", "Мои заявки", c.fix],
     ["ar", "Дебиторка", c.arOver],
+    (me.admin || me.accountant) ? ["tasks", "Задачи", c.tasks] : null,
     isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
     (me.admin || me.accountant) ? ["all", "Все заявки", 0] : null,
     isBuh ? ["report", "Сводка", 0] : null,
@@ -531,6 +563,15 @@ async function router() {
     if (route === "edit") return viewForm(view, arg);
     if (route === "req") return viewDetail(view, arg, seq);
     if (route === "users" && me.admin) return viewUsers(view);
+    if (route === "tasks" && (me.admin || me.accountant)) {
+      await loadTasks(true);
+      if (seq !== renderSeq) return;
+      refreshTabs();
+      return viewTasks(view);
+    }
+    if (route === "tasknew" && (me.admin || me.accountant)) return viewTaskForm(view, null);
+    if (route === "taskedit" && (me.admin || me.accountant)) return viewTaskForm(view, arg);
+    if (route === "task" && (me.admin || me.accountant)) return viewTaskDetail(view, arg, seq);
     if (route === "arnew") return viewARForm(view, null);
     if (route === "aredit") return viewARForm(view, arg);
     if (route === "ard") return viewARDetail(view, arg, seq);
@@ -1409,6 +1450,237 @@ function userForm(u) {
   });
 }
 
+// ---------- задачи финотдела: поручения главбуха, сроки, календарь отчётов ----------
+const T_ST = { new: ["Новая", "cancelled"], work: ["В работе", "approved"], check: ["На проверке", "pending"], done: ["Готово", "paid"] };
+const T_REP = { none: "Без повтора", monthly: "Каждый месяц", quarterly: "Каждый квартал", yearly: "Каждый год" };
+const T_CATS = ["Налоговая отчётность", "Налоги и взносы с ФОТ", "Статистическая отчётность", "Закрытие месяца", "Банк и платежи", "Сверки с контрагентами", "Первичные документы", "Зарплата и кадры", "Прочее"];
+const T_TPL = [
+  { title: "Сдать ФНО 200.00 за квартал", cat: "Налоговая отчётность", repeat: "quarterly" },
+  { title: "Сдать ФНО 300.00 (НДС) за квартал", cat: "Налоговая отчётность", repeat: "quarterly" },
+  { title: "Уплатить ИПН, СН, ОПВ, СО, ВОСМС за месяц", cat: "Налоги и взносы с ФОТ", repeat: "monthly" },
+  { title: "Закрытие месяца: реализации, авансовые отчёты, ОСВ", cat: "Закрытие месяца", repeat: "monthly" },
+  { title: "Акты сверки с основными контрагентами", cat: "Сверки с контрагентами", repeat: "quarterly" },
+  { title: "Статистический отчёт", cat: "Статистическая отчётность", repeat: "quarterly" },
+];
+const tPill = (s) => `<span class="pill s-${T_ST[s][1]}">${T_ST[s][0]}</span>`;
+const tNo = (n) => "З-" + String(n || 0).padStart(4, "0");
+const tLate = (t, today) => t.status !== "done" && t.due < today ? Math.round((Date.parse(today) - Date.parse(t.due)) / 864e5) : 0;
+const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+
+async function loadTasks(force) {
+  if (!cache.tasks || force) cache.tasks = await api("GET", "tasks");
+  return cache.tasks;
+}
+const taskState = { mode: "list", who: "", month: "" };
+
+function tDueText(t, today) {
+  const late = tLate(t, today);
+  if (t.status === "done") return `<span class="muted">${ymd(t.due)}</span>`;
+  if (late) return `<b style="color:var(--red)">просрочено ${late} дн.</b><div class="small muted">срок ${ymd(t.due)}</div>`;
+  if (t.due === today) return `<b style="color:var(--amber)">сегодня</b>`;
+  if (t.due === addIso(today, 1)) return `<b>завтра</b>`;
+  return `до ${ymd(t.due)}`;
+}
+function tRow(t, today, chief) {
+  return `<a class="trow ${tLate(t, today) ? "late" : ""} ${t.status === "done" ? "done" : ""}" href="#/task/${esc(t.id)}">
+    <span class="tic">${t.status === "done" ? "✓" : t.prio === "high" ? "!" : ""}</span>
+    <span class="tmain"><b>${esc(t.title)}</b><span class="small muted">${tNo(t.no)}${t.cat ? " · " + esc(t.cat) : ""}${t.repeat !== "none" ? " · 🔁 " + T_REP[t.repeat].toLowerCase() : ""}${t.comments ? " · 💬 " + t.comments : ""}${t.files ? " · 📎 " + t.files : ""}</span></span>
+    ${chief ? `<span class="twho small">${esc(t.assigneeName)}</span>` : ""}
+    <span class="tdue small">${tDueText(t, today)}</span>
+    <span class="tst">${tPill(t.status)}</span></a>`;
+}
+
+function viewTasks(view) {
+  const { items, today, chief, staff } = cache.tasks;
+  const list = taskState.who ? items.filter((t) => t.assignee === taskState.who) : items;
+  const open = list.filter((t) => t.status !== "done");
+  const sun = isoDay(addDays(new Date(today + "T00:00:00"), 6 - ((new Date(today + "T00:00:00").getDay() + 6) % 7)));
+  const over = open.filter((t) => t.due < today), tod = open.filter((t) => t.due === today);
+  const week = open.filter((t) => t.due > today && t.due <= sun), later = open.filter((t) => t.due > sun);
+  const check = open.filter((t) => t.status === "check");
+  const monthStart = today.slice(0, 8) + "01";
+  const doneM = list.filter((t) => t.status === "done" && t.doneAt && isoDay(new Date(t.doneAt)) >= monthStart);
+  const byDue = (a, b) => a.due.localeCompare(b.due) || (b.prio === "high") - (a.prio === "high");
+  const group = (title, l, cls = "") => l.length ? `<div class="tgrp ${cls}"><div class="tgh">${title} <span class="faint">${l.length}</span></div>${l.sort(byDue).map((t) => tRow(t, today, chief)).join("")}</div>` : "";
+  const people = chief ? staff.map((u) => {
+    const l = items.filter((t) => t.assignee === u.login);
+    const o = l.filter((t) => t.status !== "done");
+    return { ...u, open: o.length, late: o.filter((t) => t.due < today).length, check: o.filter((t) => t.status === "check").length, done: l.filter((t) => t.status === "done" && t.doneAt && isoDay(new Date(t.doneAt)) >= monthStart).length };
+  }).filter((u) => u.open || u.done) : [];
+  view.innerHTML = `
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Задачи финотдела</h1>
+    <p class="muted small">${chief ? "Поручения бухгалтерам, сроки сдачи отчётов и уплаты налогов. Вы видите задачи всех сотрудников." : "Ваши задачи от главного бухгалтера и сроки сдачи отчётов."}</p></div>
+    <div class="row"><div class="seg sm" style="white-space:nowrap"><label><input type="radio" name="tmode" value="list" ${taskState.mode === "list" ? "checked" : ""}><span>☰ Список</span></label><label><input type="radio" name="tmode" value="cal" ${taskState.mode === "cal" ? "checked" : ""}><span>▦ Календарь</span></label></div>
+    <a class="btn primary" href="#/tasknew">＋ Задача</a></div></div>
+  <div class="kpis">
+    <div class="kpi hot"><div class="small muted">Просрочено</div><div class="kv2">${over.length}</div><div class="small faint">срок прошёл, не сделано</div></div>
+    <div class="kpi"><div class="small muted">Срок сегодня</div><div class="kv2">${tod.length}</div><div class="small faint">${longDate(new Date(today + "T00:00:00"))}</div></div>
+    <div class="kpi"><div class="small muted">${chief ? "Ждут вашей проверки" : "На проверке у главбуха"}</div><div class="kv2">${check.length}</div><div class="small faint">${chief ? "исполнитель отметил, что сделано" : "отправлены, ждут принятия"}</div></div>
+    <div class="kpi ok"><div class="small muted">Сделано в этом месяце</div><div class="kv2">${doneM.length}</div><div class="small faint">из них в срок: ${doneM.filter((t) => !t.doneLate).length}</div></div>
+  </div>
+  ${chief && people.length ? `<div class="card pad" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2>Нагрузка по сотрудникам</h2><select class="i" id="twho" style="width:auto"><option value="">Все сотрудники</option>${staff.map((u) => `<option value="${esc(u.login)}" ${taskState.who === u.login ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select></div>
+    <div class="ppl">${people.map((u) => `<button class="pcard ${taskState.who === u.login ? "on" : ""}" data-who="${esc(u.login)}"><b>${esc(u.name)}</b><span class="small muted">${esc(u.position)}</span>
+      <span class="pnums"><span><b>${u.open}</b> открыто</span>${u.late ? `<span style="color:var(--red)"><b>${u.late}</b> просрочено</span>` : ""}${u.check ? `<span style="color:var(--amber)"><b>${u.check}</b> на проверке</span>` : ""}<span style="color:var(--green)"><b>${u.done}</b> сделано</span></span></button>`).join("")}</div></div>` : ""}
+  <div id="tbody" style="margin-top:14px"></div>`;
+  const body = $("#tbody");
+  if (taskState.mode === "cal") body.innerHTML = tCalendar(list, today, chief);
+  else body.innerHTML = `<div class="card">${group("⚠ Просрочено", over, "red")}${group("Сегодня", tod)}${group("На этой неделе", week)}${group("Позже", later)}${group("✓ Сделано в этом месяце", doneM, "dn")}
+    ${!open.length && !doneM.length ? `<div class="empty"><div class="big">🗓</div>Задач пока нет. <a href="#/tasknew">Добавить задачу</a></div>` : ""}</div>`;
+  $$("[name=tmode]").forEach((r) => (r.onchange = () => { taskState.mode = r.value; viewTasks(view); }));
+  if ($("#twho")) $("#twho").onchange = (e) => { taskState.who = e.target.value; viewTasks(view); };
+  $$("[data-who]").forEach((b) => (b.onclick = () => { taskState.who = taskState.who === b.dataset.who ? "" : b.dataset.who; viewTasks(view); }));
+  $$("[data-mon]").forEach((b) => (b.onclick = () => { taskState.month = b.dataset.mon; viewTasks(view); }));
+  $$("[data-day]").forEach((c) => (c.onclick = (e) => { if (e.target.closest("a") && innerWidth > 720) return; e.preventDefault(); taskState.day = c.dataset.day; viewTasks(view); }));
+}
+
+function tCalendar(list, today, chief) {
+  const ym = taskState.month || today.slice(0, 7);
+  const [y, m] = ym.split("-").map(Number);
+  const first = new Date(y, m - 1, 1), start = addDays(first, -((first.getDay() + 6) % 7));
+  const shift = (n) => { const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+  const cells = [], sel = taskState.day || today;
+  const dayL = list.filter((t) => t.due === sel);
+  for (let i = 0; i < 42; i++) {
+    const d = addDays(start, i), k = isoDay(d);
+    if (i >= 35 && d.getMonth() !== m - 1) break;
+    const l = list.filter((t) => t.due === k).sort((a, b) => (a.status === "done") - (b.status === "done"));
+    cells.push(`<div data-day="${k}" class="cd ${d.getMonth() !== m - 1 ? "out" : ""} ${k === today ? "now" : ""} ${k === sel ? "sel" : ""} ${[0, 6].includes(d.getDay()) ? "we" : ""}"><div class="cdn">${d.getDate()}</div>
+      ${l.slice(0, 4).map((t) => `<a class="tchip c-${tLate(t, today) ? "late" : t.status}" href="#/task/${esc(t.id)}" title="${esc(t.title)}${chief ? " — " + esc(t.assigneeName) : ""}">${t.status === "done" ? "✓ " : ""}${esc(t.title)}${chief ? `<i>${esc(t.assigneeName.split(" ")[0])}</i>` : ""}</a>`).join("")}${l.length > 4 ? `<div class="small muted">ещё ${l.length - 4}</div>` : ""}</div>`);
+  }
+  return `<div class="card pad"><div class="row" style="justify-content:space-between;margin-bottom:10px"><button class="btn sm" data-mon="${shift(-1)}">←</button><h2>${MONTHS[m - 1]} ${y}</h2><button class="btn sm" data-mon="${shift(1)}">→</button></div>
+    <div class="calg">${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => `<div class="cwd">${d}</div>`).join("")}${cells.join("")}</div>
+    <div class="row small muted" style="margin-top:10px;gap:14px"><span><i class="lg c-new"></i>новая</span><span><i class="lg c-work"></i>в работе</span><span><i class="lg c-check"></i>на проверке</span><span><i class="lg c-done"></i>готово</span><span><i class="lg c-late"></i>просрочено</span></div></div>
+    <div class="card" style="margin-top:14px"><div class="tgh">${sel === today ? "Сегодня, " : ""}${longDate(new Date(sel + "T00:00:00"))} <span class="faint">${dayL.length}</span></div>${dayL.length ? dayL.map((t) => tRow(t, today, chief)).join("") : '<div class="small faint" style="padding:6px 16px 14px">На этот день задач нет.</div>'}</div>`;
+}
+
+async function viewTaskForm(view, id) {
+  const { chief, staff, today } = await loadTasks();
+  const t = id ? (await api("GET", "tasks/" + id)).item : null;
+  const v = t || { title: "", descr: "", due: addIso(today, 3), cat: "", prio: "normal", repeat: "none", assignee: me.login };
+  view.innerHTML = `
+  <div class="row" style="margin-bottom:10px"><a class="back" href="${t ? "#/task/" + esc(t.id) : "#/tasks"}">← Назад</a></div>
+  <div class="head"><div class="stack" style="gap:2px"><h1>${t ? "Изменить задачу " + tNo(t.no) : "Новая задача"}</h1>
+    <p class="muted small">${chief ? "Поручите задачу бухгалтеру. Для отчётов и налогов поставьте повтор — после выполнения сайт сам создаст задачу на следующий период." : "Личная задача-напоминание. Задачи другим сотрудникам ставит главный бухгалтер."}</p></div></div>
+  <form id="tf" class="grid2" style="align-items:start">
+    <div class="card pad stack">
+      ${!t ? `<div class="f"><span>Быстрые шаблоны</span><div class="row" style="gap:6px">${T_TPL.map((x, i) => `<button type="button" class="btn sm tpl" data-tpl="${i}">${esc(x.title)}</button>`).join("")}</div></div>` : ""}
+      <label class="f">Что сделать<input class="i" name="title" maxlength="200" value="${esc(v.title)}" placeholder="Например: Сдать ФНО 300.00 за 4 квартал" required></label>
+      <label class="f">Подробности<textarea class="i" name="descr" placeholder="Что именно, где взять данные, на что обратить внимание">${esc(v.descr)}</textarea></label>
+      <label class="f">Раздел<select class="i" name="cat"><option value="">—</option>${T_CATS.map((c) => `<option ${c === v.cat ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+      <div class="drop" id="tdrop"><div class="small muted">Файлы (необязательно): шаблон, инструкция, прошлый отчёт</div><label class="btn sm dark">📎 Прикрепить<input type="file" id="tfi" multiple hidden></label><div id="tfl" class="stack" style="gap:6px"></div></div>
+    </div>
+    <div class="card pad stack">
+      ${chief ? `<label class="f">Исполнитель<select class="i" name="assignee">${staff.map((u) => `<option value="${esc(u.login)}" ${u.login === v.assignee ? "selected" : ""}>${esc(u.name)}${u.position ? " — " + esc(u.position) : ""}</option>`).join("")}</select></label>` : ""}
+      <label class="f">Срок<input class="i" type="date" name="due" value="${esc(v.due)}" required></label>
+      <div class="f"><span>Важность</span><div class="seg"><label><input type="radio" name="prio" value="normal" ${v.prio !== "high" ? "checked" : ""}><span>Обычная</span></label><label><input type="radio" name="prio" value="high" ${v.prio === "high" ? "checked" : ""}><span>❗ Важная</span></label></div></div>
+      <label class="f">Повтор<select class="i" name="repeat">${Object.entries(T_REP).map(([k, l]) => `<option value="${k}" ${k === v.repeat ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <div class="small muted" id="trep"></div>
+      ${t ? `<label class="f">Что изменили (необязательно)<input class="i" name="why" placeholder="Например: перенесли срок по просьбе налогового консультанта"></label>` : ""}
+      <div class="err" hidden></div>
+      <button class="btn primary lg" id="tsend">${t ? "Сохранить" : "Поставить задачу"}</button>
+    </div>
+  </form>`;
+  const f = $("#tf");
+  const repHint = () => {
+    const r = f.repeat.value, d = f.due.value;
+    $("#trep").textContent = r === "none" || !d ? "" : "Когда задачу отметят выполненной, появится такая же со сроком " + ymd(tNextDue(d, r)) + ".";
+  };
+  f.repeat.onchange = f.due.onchange = f.due.oninput = repHint; repHint();
+  $$(".tpl").forEach((b) => (b.onclick = () => { const x = T_TPL[b.dataset.tpl]; f.title.value = x.title; f.cat.value = x.cat; f.repeat.value = x.repeat; repHint(); f.title.focus(); }));
+  const ids = [];
+  $("#tfi").onchange = async (e) => {
+    for (const raw of e.target.files) {
+      const row = document.createElement("div"); row.className = "small muted"; row.textContent = raw.name + " — загружается…"; $("#tfl").append(row);
+      try { const p = await prepareFile(raw); const up = await uploadFile(p); ids.push(up.id); row.textContent = "📎 " + p.name; } catch (x) { row.textContent = raw.name + ": " + x.message; }
+    }
+    e.target.value = "";
+  };
+  f.onsubmit = (e) => e.preventDefault();
+  $("#tsend").onclick = (e) => busy(e.currentTarget, async () => {
+    const b = { title: f.title.value, descr: f.descr.value, cat: f.cat.value, due: f.due.value, prio: f.prio.value, repeat: f.repeat.value, assignee: f.assignee ? f.assignee.value : me.login, files: ids, why: f.why ? f.why.value : "" };
+    try {
+      const { item } = await api("POST", t ? "tasks/" + t.id + "/update" : "tasks", b);
+      cache.tasks = null; toast(t ? "Сохранено" : "Задача поставлена"); location.hash = "#/task/" + item.id;
+    } catch (x) { showErr($("#tf .err"), x); }
+  });
+}
+function tNextDue(due, repeat) {
+  const [y, m, d] = due.split("-").map(Number);
+  const add = repeat === "monthly" ? 1 : repeat === "quarterly" ? 3 : 12;
+  const last = new Date(y, m - 1 + add + 1, 0).getDate();
+  return isoDay(new Date(y, m - 1 + add, Math.min(d, last)));
+}
+
+const T_H = { t_created: ["🗓", "поставил(а) задачу"], t_edited: ["✎", "изменил(а) задачу"], t_work: ["▶", "взял(а) в работу"], t_check: ["📤", "отправил(а) на проверку"], t_done: ["✅", "отметил(а) выполненной"], t_new: ["↺", "вернул(а) в новые"], t_returned: ["↩", "вернул(а) на доработку"], t_repeat: ["🔁", "создано автоматически"], comment: ["💬", ""] };
+
+async function viewTaskDetail(view, id, seq) {
+  const { item: t } = await api("GET", "tasks/" + id);
+  if (seq !== renderSeq) return;
+  const today = todayIso(), late = tLate(t, today);
+  const chief = me.admin || (me.accountant && me.approver), mine = t.assignee === me.login, boss = chief || t.author === me.login;
+  const selfTask = t.author === t.assignee;
+  let act = "";
+  if (t.status === "new" && (mine || boss)) act = `<button class="btn primary lg" data-to="work">▶ Взять в работу</button>`;
+  if (t.status === "work" && mine && !boss && !selfTask) act = `<button class="btn primary lg" data-to="check">📤 Сделано — отправить на проверку</button>`;
+  if (["new", "work"].includes(t.status) && (boss || selfTask) && (mine || boss)) act += `<button class="btn ok lg" data-to="done">✓ Отметить выполненной</button>`;
+  if (t.status === "check" && boss) act = `<button class="btn ok lg" data-to="done">✓ Принять</button><button class="btn lg" data-to="work" data-need="1">↩ Вернуть на доработку</button>`;
+  if (t.status === "check" && mine && !boss) act = `<div class="note">Отправлено на проверку. Главный бухгалтер примет задачу или вернёт с комментарием.</div>`;
+  if (t.status === "done" && boss) act = `<button class="btn" data-to="work">↺ Открыть заново</button>`;
+  view.innerHTML = `
+  <div class="row" style="margin-bottom:10px"><a class="back" href="#/tasks">← Задачи</a></div>
+  <div class="tdet">
+    <div class="stack">
+      <div class="card pad stack">
+        <div class="row" style="justify-content:space-between"><span class="muted">${tNo(t.no)} · поставлена ${dShort(t.created)}</span>${tPill(t.status)}</div>
+        <h1 style="margin:0">${t.prio === "high" ? '<span style="color:var(--red)">❗</span> ' : ""}${esc(t.title)}</h1>
+        ${late ? `<div class="note" style="background:var(--red-bg);color:var(--red)">⚠ Срок прошёл ${late} дн. назад (${ymd(t.due)})</div>` : ""}
+        <dl class="kv">
+          <dt>Срок</dt><dd><b>${ymd(t.due)}</b>${t.status === "done" ? ` · выполнено ${dShort(t.doneAt)}${t.doneLate ? ' <span style="color:var(--red)">с опозданием</span>' : ' <span style="color:var(--green)">в срок</span>'}` : ""}</dd>
+          <dt>Исполнитель</dt><dd>${esc(t.assigneeName)}</dd>
+          <dt>Поставил(а)</dt><dd>${esc(t.authorName)}</dd>
+          ${t.cat ? `<dt>Раздел</dt><dd>${esc(t.cat)}</dd>` : ""}
+          <dt>Повтор</dt><dd>${t.repeat === "none" ? "—" : "🔁 " + T_REP[t.repeat] + (t.status !== "done" ? ` <span class="small muted">· следующая задача появится со сроком ${ymd(tNextDue(t.due, t.repeat))}</span>` : t.nextId ? ` · <a href="#/task/${esc(t.nextId)}">следующая задача →</a>` : "")}</dd>
+        </dl>
+        ${t.descr ? `<div style="white-space:pre-wrap;background:var(--gray-bg);border-radius:10px;padding:10px 12px">${esc(t.descr)}</div>` : ""}
+        ${(t.files || []).length ? `<div class="row" style="gap:6px">${t.files.map((f) => `<button class="btn sm" data-tf="${esc(f.id)}">📎 ${esc(f.name)}</button>`).join("")}</div>` : ""}
+      </div>
+      ${act ? `<div class="card pad stack action" id="tact"><h2>Действие</h2>
+        ${t.status !== "done" && !(t.status === "check" && mine && !boss) ? `<textarea class="i" id="tcm" placeholder="${t.status === "check" && boss ? "Комментарий: что исправить (обязательно, если возвращаете)" : "Комментарий (необязательно): что сделано, номер квитанции о сдаче…"}" style="min-height:44px"></textarea>
+        <div class="row"><label class="btn sm">📎 Файл (квитанция, отчёт)<input type="file" id="tafi" hidden></label><span class="small muted" id="tafn"></span></div>` : ""}
+        <div class="err" hidden></div><div class="row">${act}</div></div>` : ""}
+      <div class="row">${boss ? `<a class="btn" href="#/taskedit/${esc(t.id)}">✎ Изменить / перенести срок</a><button class="btn no" id="tdel">Удалить</button>` : ""}</div>
+    </div>
+    <div class="card pad stack"><h2>История и комментарии</h2>
+      <div class="hist">${(t.history || []).map((h) => `<div class="h"><span class="ic">${(T_H[h.action] || ["•"])[0]}</span><div style="flex:1;min-width:0"><div class="small"><b>${esc(h.name)}</b> ${(T_H[h.action] || ["", ""])[1]} <span class="faint">${dt(h.at)}</span></div>${h.text ? `<div class="tx">${esc(h.text)}</div>` : ""}</div></div>`).join("")}</div>
+      <div class="row" style="align-items:flex-end"><textarea class="i" id="tcom" placeholder="Вопрос или комментарий…" style="min-height:44px;flex:1"></textarea><button class="btn" id="tcomb">Отправить</button></div>
+    </div>
+  </div>`;
+  const reload = (msg) => { if (msg) toast(msg); cache.tasks = null; router(); };
+  $$("[data-tf]").forEach((b) => (b.onclick = () => openBlob("tasks/" + t.id + "/file/" + b.dataset.tf)));
+  let fid = [];
+  if ($("#tafi")) $("#tafi").onchange = async (e) => {
+    const raw = e.target.files[0]; if (!raw) return; $("#tafn").textContent = "загружается…";
+    try { const p = await prepareFile(raw); const up = await uploadFile(p); fid = [up.id]; $("#tafn").textContent = p.name; } catch (x) { $("#tafn").textContent = x.message; }
+  };
+  $$("[data-to]").forEach((b) => (b.onclick = (e) => busy(e.currentTarget, async () => {
+    const comment = $("#tcm") ? $("#tcm").value.trim() : "";
+    if (b.dataset.need && !comment) { showErr($("#tact .err"), new Error("Напишите, что исправить.")); $("#tcm").focus(); return; }
+    try {
+      const r = await api("POST", "tasks/" + t.id + "/status", { status: b.dataset.to, comment, files: fid });
+      reload(r.spawned ? "Готово. Следующая задача — до " + ymd(r.spawned.due) : { work: "В работе", check: "Отправлено на проверку", done: "Готово ✓" }[b.dataset.to]);
+    } catch (x) { showErr($("#tact .err"), x); }
+  })));
+  $("#tcomb").onclick = (e) => busy(e.currentTarget, async () => {
+    const text = $("#tcom").value.trim(); if (!text) return;
+    try { await api("POST", "tasks/" + t.id + "/comment", { text }); reload("Комментарий добавлен"); } catch (x) { toast(x.message); }
+  });
+  if ($("#tdel")) $("#tdel").onclick = async () => {
+    const ok = await ask("Удалить задачу " + tNo(t.no) + "?", "Задача и её файлы удалятся без возможности восстановления.", null, "Удалить");
+    if (ok === null) return;
+    try { await api("POST", "tasks/" + t.id + "/delete", {}); cache.tasks = null; toast("Удалено"); location.hash = "#/tasks"; } catch (x) { toast(x.message); }
+  };
+}
+
 // ---------- дебиторка: счета клиентам и поступления ----------
 const nw = (n, a, b, c) => n + " " + (n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c);
 const nSch = (n) => nw(n, "счёт", "счёта", "счетов");
@@ -1828,7 +2100,7 @@ window.addEventListener("hashchange", router);
 setInterval(async () => {
   if (!me || document.hidden) return;
   const route = location.hash.slice(2).split("/")[0];
-  if (["new", "edit", "req", "users", "arnew", "aredit", "ard", "cash", "ar"].includes(route)) return;
+  if (["new", "edit", "req", "users", "arnew", "aredit", "ard", "cash", "ar", "tasks", "tasknew", "taskedit", "task"].includes(route)) return;
   if ($(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
   try { const before = JSON.stringify(cache.requests); await loadRequests(true); if (JSON.stringify(cache.requests) !== before) router(); } catch {}
 }, 60000);
