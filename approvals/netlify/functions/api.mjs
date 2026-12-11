@@ -694,7 +694,7 @@ export default async (req) => {
     if (path === "tasks" && m === "GET") {
       if (!seesTasks(me)) return fail(403, "forbidden", "Задачи доступны финотделу.");
       const list = (await readAllReqs(st, "task/")).filter((t) => canSeeTask(me, t)).map(taskSum);
-      const staff = isChief(me) ? (await allUsers(st)).filter((u) => !u.blocked && (u.accountant || u.admin)).map((u) => ({ login: u.login, name: u.name, position: u.position || "" })).sort((a, b) => a.name.localeCompare(b.name, "ru")) : [];
+      const staff = (await allUsers(st)).filter((u) => !u.blocked && (u.accountant || u.admin)).map((u) => ({ login: u.login, name: u.name, position: u.position || "" })).sort((a, b) => a.name.localeCompare(b.name, "ru"));
       const dl = (await st.get("meta/deadlines", { type: "json" })) || { items: [] };
       return json({ items: list, today: todayIso(), chief: isChief(me), staff, deadlines: dl.items });
     }
