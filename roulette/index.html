@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="kk">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Новогодняя рулетка заданий</title>
-<meta name="claude:search" content="Новогодняя игра для корпоратива: два колеса фортуны, одно выбирает участника, второе задание. Ведущий крутит колёса на проекторе, после выпадения задания запускается таймер на минуту, за выполненное задание игрок получает звезду. Тёмно-зелёное праздничное оформление со снегом, красными и золотыми секторами. Похоже на колесо фортуны или рулетку фантов.">
+<title>Жаңа жылдық тапсырмалар рулеткасы</title>
+<meta name="claude:search" content="Корпоративке арналған жаңа жылдық ойын: екі бақыт дөңгелегі, біреуі қатысушыны, екіншісі тапсырманы таңдайды. Жүргізуші дөңгелектерді проекторда айналдырады, тапсырма түскенде бір минуттық таймер қосылады, орындалған тапсырма үшін ойыншы жұлдыз алады. Қар жауған қою жасыл мерекелік безендіру, қызыл және алтын секторлар. Бақыт дөңгелегіне немесе фант рулеткасына ұқсайды.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lobster&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -75,55 +75,55 @@ textarea{width:100%;min-height:260px;font:16px/1.45 Rubik,sans-serif;color:var(-
 <main>
 <header>
   <div>
-    <h1>Новогодняя <span>рулетка</span> заданий</h1>
-    <p class="sub">Сначала колесо выбирает, кто играет, затем, какое задание выполнять</p>
+    <h1>Жаңа жылдық <span>рулетка</span></h1>
+    <p class="sub">Алдымен дөңгелек кім ойнайтынын, содан кейін қандай тапсырма орындайтынын таңдайды</p>
   </div>
-  <button id="full" type="button">На весь экран</button>
+  <button id="full" type="button">Толық экран</button>
 </header>
 
 <div class="wheels">
   <div class="wcard">
-    <h2>Кто?</h2>
-    <div class="wrap"><div class="pin"></div><canvas id="w1" aria-label="Колесо участников"></canvas><div class="hub"></div></div>
-    <div class="pick empty" id="p1">Ещё не выбран</div>
+    <h2>Кім?</h2>
+    <div class="wrap"><div class="pin"></div><canvas id="w1" aria-label="Қатысушылар дөңгелегі"></canvas><div class="hub"></div></div>
+    <div class="pick empty" id="p1">Әлі таңдалмады</div>
   </div>
   <div class="wcard">
-    <h2>Что делать?</h2>
-    <div class="wrap"><div class="pin"></div><canvas id="w2" aria-label="Колесо заданий"></canvas><div class="hub"></div></div>
-    <div class="pick empty" id="p2">Ещё не выбрано</div>
+    <h2>Не істеу керек?</h2>
+    <div class="wrap"><div class="pin"></div><canvas id="w2" aria-label="Тапсырмалар дөңгелегі"></canvas><div class="hub"></div></div>
+    <div class="pick empty" id="p2">Әлі таңдалмады</div>
   </div>
 </div>
 
-<div class="bar"><button class="go" id="go" type="button">Крутить: кто?</button></div>
-<p class="hint">Пробел тоже крутит колесо. Можно нажать прямо на колесо.</p>
+<div class="bar"><button class="go" id="go" type="button">Айналдыру: кім?</button></div>
+<p class="hint">Бос орын пернесі де дөңгелекті айналдырады. Дөңгелектің өзін басуға да болады.</p>
 
 <section class="lower">
   <div class="panel">
-    <h3>Звёзды вечера</h3>
+    <h3>Кештің жұлдыздары</h3>
     <ol class="lead" id="lead"></ol>
     <p class="small" id="stat"></p>
   </div>
   <div class="panel">
-    <h3>Настройки</h3>
+    <h3>Баптаулар</h3>
     <div class="cols">
       <div>
-        <label for="names">Участники, по одному в строке</label>
+        <label for="names">Қатысушылар, әр жолға біреуден</label>
         <textarea id="names" spellcheck="false"></textarea>
-        <p class="small">Стоят примерные имена, впишите своих коллег.</p>
+        <p class="small">Мұнда үлгі есімдер тұр, әріптестеріңіздің атын жазыңыз.</p>
       </div>
       <div>
-        <label for="tasks">Задания: «Ярлык — текст задания»</label>
+        <label for="tasks">Тапсырмалар: «Белгі — тапсырма мәтіні»</label>
         <textarea id="tasks" spellcheck="false"></textarea>
-        <p class="small">Ярлык пишется на колесе, полный текст появляется на карточке.</p>
+        <p class="small">Белгі дөңгелекте жазылады, толық мәтін картада шығады.</p>
       </div>
     </div>
-    <label class="chk"><input type="checkbox" id="rm" checked> Убирать игрока с колеса после задания</label>
-    <label class="chk"><input type="checkbox" id="rmt"> Убирать выпавшее задание</label>
-    <label class="chk"><input type="checkbox" id="snd" checked> Звук</label>
+    <label class="chk"><input type="checkbox" id="rm" checked> Тапсырмадан кейін ойыншыны дөңгелектен алып тастау</label>
+    <label class="chk"><input type="checkbox" id="rmt"> Түскен тапсырманы алып тастау</label>
+    <label class="chk"><input type="checkbox" id="snd" checked> Дыбыс</label>
     <div class="row">
-      <button id="apply" type="button">Применить списки</button>
-      <button id="back" type="button">Вернуть всех на колесо</button>
-      <button id="reset" type="button">Обнулить звёзды</button>
+      <button id="apply" type="button">Тізімдерді қолдану</button>
+      <button id="back" type="button">Барлығын дөңгелекке қайтару</button>
+      <button id="reset" type="button">Жұлдыздарды нөлдеу</button>
     </div>
   </div>
 </section>
@@ -136,10 +136,10 @@ textarea{width:100%;min-height:260px;font:16px/1.45 Rubik,sans-serif;color:var(-
     <p class="task" id="rTask"></p>
     <div class="timer" id="rTime">1:00</div>
     <div class="row">
-      <button id="tStart" type="button">Запустить таймер</button>
-      <button class="ok" id="done" type="button">Выполнено, +1 звезда</button>
-      <button id="skip" type="button">Пропустить</button>
-      <button class="next" id="next" type="button">Дальше</button>
+      <button id="tStart" type="button">Таймерді қосу</button>
+      <button class="ok" id="done" type="button">Орындалды, +1 жұлдыз</button>
+      <button id="skip" type="button">Өткізіп жіберу</button>
+      <button class="next" id="next" type="button">Әрі қарай</button>
     </div>
   </div>
 </div>
@@ -168,37 +168,37 @@ const NAMES=`Айгерим
 Олжас
 Динара
 Сергей`;
-const TASKS=`Песня — Спой куплет любой новогодней песни
-Пантомима — Покажи без слов Деда Мороза, который застрял в лифте
-Тост — Скажи тёплый тост за коллегу справа от тебя
-Танец — Станцуй 15 секунд танец снежинки
-Кино — Назови 5 новогодних фильмов за 10 секунд
-История — Расскажи самый смешной рабочий случай за этот год
-Робот — Поздравь всех с Новым годом голосом робота
-Рифма — Придумай четверостишие со словом «корпоратив»
-Понедельник — Покажи, как ты выглядишь в понедельник в 9 утра
-Прогноз — Сделай смешной прогноз на 2027 год для своего отдела
-Вопросы — Следующие 2 минуты говори только вопросами
-Языки — Скажи «С Новым годом» на трёх языках
-Селфи — Сделай селфи с тремя коллегами из других отделов
-Объясни — Объясни, чем ты занимаешься на работе, как пятилетнему ребёнку
-Имена — Назови по имени всех за соседним столом
-Желание — Расскажи, что загадаешь под бой курантов
-Салют — Изобрази праздничный салют без слов
-Рэп — Исполни «В лесу родилась ёлочка» в стиле рэпа
-Эмоции — Покажи 3 эмоции: дали премию, премию отменили, премию вернули
-Олень — Изобрази оленя, который везёт сани Деда Мороза
-Комплименты — Сделай по комплименту каждому за своим столом
-Звук — Изобрази звук офисного прибора, а зал пусть угадает какого
-Стих — Прочитай стишок, как в детстве у ёлки, с выражением
-Ёлка — Выбери помощника и вместе изобразите наряженную ёлку
-Ведущий — Побудь ведущим и объяви следующий тост
-Обмен — Поменяйся с соседом аксессуаром до конца вечера
-Помощник — Выбери, кто выполнит задание вместо тебя
-Свобода — Тебе повезло! Задания нет, только аплодисменты`;
+const TASKS=`Ән — Кез келген жаңа жылдық әннің бір шумағын айт
+Пантомима — Лифтте қалып қойған Аяз атаны сөзсіз көрсет
+Тост — Оң жағыңдағы әріптесіңе жылы тілек айт
+Би — 15 секунд қар ұшқыны биін биле
+Кино — 10 секундта 5 жаңа жылдық фильмнің атын ата
+Оқиға — Осы жылғы жұмыстағы ең күлкілі оқиғаны айтып бер
+Робот — Барлығын робот дауысымен Жаңа жылмен құттықта
+Ұйқас — «Корпоратив» сөзі бар төрт жолды өлең шығар
+Дүйсенбі — Дүйсенбі күні таңғы 9-да қандай болатыныңды көрсет
+Болжам — Өз бөліміңе 2027 жылға күлкілі болжам жаса
+Сұрақтар — Келесі 2 минут тек сұрақпен сөйле
+Тілдер — «Жаңа жылың құтты болсын» деген сөзді үш тілде айт
+Селфи — Басқа бөлімдердің үш әріптесімен селфи түсір
+Түсіндір — Жұмыста не істейтініңді бес жасар балаға түсіндіргендей айт
+Есімдер — Көрші үстелдегілердің бәрін атымен ата
+Тілек — Жаңа жылға қандай тілек тілейтініңді айт
+Салют — Мерекелік салютты сөзсіз көрсет
+Рэп — Кез келген жаңа жылдық әнді рэп стилінде орында
+Эмоциялар — 3 эмоцияны көрсет: сыйақы берді, сыйақыны алып қойды, сыйақыны қайтарды
+Бұғы — Аяз атаның шанасын сүйреген бұғыны көрсет
+Мақтау — Өз үстеліңдегі әрқайсысына жақсы сөз айт
+Дыбыс — Кеңсе құрылғысының дыбысын сал, ал зал қай құрылғы екенін тапсын
+Өлең — Балалық шақтағыдай шырша жанында мәнерлеп өлең оқы
+Шырша — Көмекші таңдап, екеуің безендірілген шыршаны көрсетіңдер
+Жүргізуші — Жүргізуші бол да, келесі тостты жарияла
+Алмасу — Кеш соңына дейін көршіңмен бір аксессуар алмас
+Көмекші — Тапсырманы сенің орныңа кім орындайтынын таңда
+Еркіндік — Сәттілік! Тапсырма жоқ, тек қол шапалақ`;
 
 const $=i=>document.getElementById(i);
-let S={names:NAMES,tasks:TASKS,out:[],usedT:[],stars:{},rm:true,rmt:false,snd:true,step:0,who:null,task:null,a1:0,a2:0};
+let S={lang:"kk",names:NAMES,tasks:TASKS,out:[],usedT:[],stars:{},rm:true,rmt:false,snd:true,step:0,who:null,task:null,a1:0,a2:0};
 
 const parseNames=()=>S.names.split('\n').map(s=>s.trim()).filter(Boolean);
 const parseTasks=()=>S.tasks.split('\n').map(s=>s.trim()).filter(Boolean).map(l=>{
@@ -216,7 +216,7 @@ function draw(cv,items,rot){
   if(cv.width!==W){cv.width=W;cv.height=W}
   const g=cv.getContext('2d'),R=W/2,n=Math.max(items.length,1),seg=Math.PI*2/n;
   g.clearRect(0,0,W,W);
-  if(!items.length){g.fillStyle='#1f6b4f';g.beginPath();g.arc(R,R,R,0,7);g.fill();g.fillStyle='#fff';g.font=`500 ${W/16}px Rubik`;g.textAlign='center';g.fillText('Пусто',R,R-W/8);return}
+  if(!items.length){g.fillStyle='#1f6b4f';g.beginPath();g.arc(R,R,R,0,7);g.fill();g.fillStyle='#fff';g.font=`500 ${W/16}px Rubik`;g.textAlign='center';g.fillText('Бос',R,R-W/8);return}
   items.forEach((t,i)=>{
     let c=COLS[i%4];if(n%4===1&&i===n-1)c=COLS[2];
     const a=rot+i*seg;
@@ -283,7 +283,7 @@ addEventListener('keydown',e=>{
 /* result card */
 let tmr=null,left=60;
 const showT=()=>{$('rTime').textContent=`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`;$('rTime').classList.toggle('low',left<=10)};
-const stopT=()=>{clearInterval(tmr);tmr=null;$('tStart').textContent='Запустить таймер'};
+const stopT=()=>{clearInterval(tmr);tmr=null;$('tStart').textContent='Таймерді қосу'};
 function openRes(){
   if(!S.who||!S.task)return;
   $('rWho').textContent=S.who;$('rTag').textContent=S.task.label;$('rTask').textContent=S.task.text;
@@ -293,7 +293,7 @@ function openRes(){
 $('tStart').onclick=()=>{
   if(tmr)return stopT();
   if(left<=0)left=60;
-  $('tStart').textContent='Пауза';
+  $('tStart').textContent='Кідірту';
   tmr=setInterval(()=>{left--;showT();if(left<=3&&left>0)tone(880,0,.12,'sine',.12);if(left<=0){stopT();bells()}},1000);
 };
 $('done').onclick=()=>{S.stars[S.who]=(S.stars[S.who]||0)+1;$('done').disabled=true;bells();sync()};
@@ -321,20 +321,20 @@ $('full').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():
 
 function sync(){
   const p1=$('p1'),p2=$('p2');
-  p1.textContent=S.who||'Ещё не выбран';p1.classList.toggle('empty',!S.who);
-  p2.textContent=S.task?S.task.label:'Ещё не выбрано';p2.classList.toggle('empty',!S.task);
-  $('go').textContent=S.step===0?'Крутить: кто?':S.step===1?'Крутить: задание':'Показать задание';
+  p1.textContent=S.who||'Әлі таңдалмады';p1.classList.toggle('empty',!S.who);
+  p2.textContent=S.task?S.task.label:'Әлі таңдалмады';p2.classList.toggle('empty',!S.task);
+  $('go').textContent=S.step===0?'Айналдыру: кім?':S.step===1?'Айналдыру: тапсырма':'Тапсырманы көрсету';
   const L=Object.entries(S.stars).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   const lead=$('lead');lead.innerHTML='';
-  if(!L.length){const li=document.createElement('li');li.textContent='Пока никто не выполнил задание';lead.append(li)}
+  if(!L.length){const li=document.createElement('li');li.textContent='Әзірге ешкім тапсырма орындаған жоқ';lead.append(li)}
   L.slice(0,10).forEach(([n,c])=>{const li=document.createElement('li'),s=document.createElement('span'),b=document.createElement('b');s.textContent=n;b.textContent='★'.repeat(Math.min(c,5))+(c>5?' '+c:'');li.append(s,b);lead.append(li)});
-  $('stat').textContent=`На колесе ${liveNames().length} из ${parseNames().length} участников, заданий ${liveTasks().length}`;
+  $('stat').textContent=`Дөңгелекте ${parseNames().length} қатысушының ${liveNames().length}-і, тапсырмалар: ${liveTasks().length}`;
   if(!spinning)redraw();
   window.claude?.hot?.snapshot?.(()=>S);
 }
 
 function start(d){
-  if(d&&d.names)S=Object.assign(S,d);
+  if(d&&d.names){if(d.lang!=="kk"){d={...d,lang:"kk",tasks:TASKS,usedT:[],task:null,step:d.who?1:0}}S=Object.assign(S,d)}
   if(S.step===2&&!S.task)S.step=S.who?1:0;
   $('names').value=S.names;$('tasks').value=S.tasks;
   $('rm').checked=S.rm;$('rmt').checked=S.rmt;$('snd').checked=S.snd;
