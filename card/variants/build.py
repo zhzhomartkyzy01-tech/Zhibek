@@ -94,24 +94,28 @@ def variant_a():
 # ===================== B. Classic wreath & monogram =====================
 def variant_b():
     import math
-    leaves = []
-    cx, cy, R = 0, 0, 15
-    for side in (-1, 1):
-        for i in range(11):
-            t = math.radians(110 + i * 15) if side == -1 else math.radians(70 - i * 15)
-            x, y = cx + R * math.cos(t), cy - R * math.sin(t)
-            # tangent direction (toward top)
-            ang = math.degrees(-t) + (90 if side == -1 else -90)
-            leaves.append(f'<g transform="translate({x:.2f} {y:.2f}) rotate({ang:.1f})">'
-                          f'<path d="M0 0 C1.6 -1.6 1.6 -4 0 -5.6 C-1.6 -4 -1.6 -1.6 0 0Z" stroke-width=".3"/>'
-                          f'<path d="M0 -.4 V-4.8" stroke-width=".18"/>'
-                          f'<g transform="rotate({ -70 * side})"><path d="M0 0 C1.2 -1.2 1.2 -3 0 -4.2 C-1.2 -3 -1.2 -1.2 0 0Z" stroke-width=".3"/></g></g>')
-    stem = (f'<path d="M{R*math.cos(math.radians(250)):.2f} {-R*math.sin(math.radians(250)):.2f} A{R} {R} 0 0 1 {R*math.cos(math.radians(110)):.2f} {-R*math.sin(math.radians(110)):.2f}" stroke-width=".35"/>'
-            f'<path d="M{R*math.cos(math.radians(-70)):.2f} {-R*math.sin(math.radians(-70)):.2f} A{R} {R} 0 0 0 {R*math.cos(math.radians(70)):.2f} {-R*math.sin(math.radians(70)):.2f}" stroke-width=".35"/>')
-    bow = ('<g transform="translate(0 15.5)" stroke-width=".35"><path d="M0 0 C-3 -3 -6 -2 -5.5 0 C-6 2 -3 3 0 0Z M0 0 C3 -3 6 -2 5.5 0 C6 2 3 3 0 0Z"/>'
+    R = 15
+    LEAF = 'M0 0 C1.7 -1.7 1.7 -4.3 0 -6 C-1.7 -4.3 -1.7 -1.7 0 0Z'
+    side = []
+    n = 10
+    for i in range(n):
+        th = math.radians(258 - i * (150 / (n - 1)))
+        x, y = R * math.cos(th), -R * math.sin(th)
+        d = math.degrees(math.atan2(math.cos(th), math.sin(th))) + 90
+        sc = 1 - i * 0.035
+        for off in (-38, 38):
+            side.append(f'<g transform="translate({x:.2f} {y:.2f}) rotate({d+off:.1f}) scale({sc:.2f})"><path d="{LEAF}" stroke-width=".3"/><path d="M0 -.5 V-5" stroke-width=".15"/></g>')
+    t0, t1 = math.radians(258), math.radians(100)
+    side.append(f'<path d="M{R*math.cos(t0):.2f} {-R*math.sin(t0):.2f} A{R} {R} 0 0 1 {R*math.cos(t1):.2f} {-R*math.sin(t1):.2f}" stroke-width=".4"/>')
+    tip = math.radians(98)
+    side.append(f'<g transform="translate({R*math.cos(tip):.2f} {-R*math.sin(tip):.2f}) rotate(80)"><path d="{LEAF}" stroke-width=".3"/></g>')
+    half = ''.join(side)
+    leaves = [half, f'<g transform="scale(-1 1)">{half}</g>']
+    stem = ''
+    bow = ('<g transform="translate(0 15.2)" stroke-width=".35"><path d="M0 0 C-3 -3 -6 -2 -5.5 0 C-6 2 -3 3 0 0Z M0 0 C3 -3 6 -2 5.5 0 C6 2 3 3 0 0Z" fill="#fff"/>'
            '<path d="M0 0 C-1 2 -3 4 -4.5 6 M0 0 C1 2 3 4 4.5 6"/><circle r=".9" fill="#000"/></g>')
     wreath = f'<g transform="translate(148.5 36)" fill="none" stroke="#000">{stem}{"".join(leaves)}{bow}</g>'
-    mono = '<text x="148.5" y="41.2" text-anchor="middle" font-family="Cormorant Garamond" font-style="italic" font-weight="500" font-size="17" fill="#000">М</text>'
+    mono = '<text x="148.5" y="41.6" text-anchor="middle" style="font:italic 500 19px Cormorant Garamond,serif" fill="#000" stroke="none">М</text>'
 
     def corner(tr):
         return (f'<g transform="{tr}" fill="none" stroke="#000" stroke-linecap="round">'
@@ -221,3 +225,49 @@ def variant_c():
 for name, fn in (('a-oyu', variant_a), ('b-klassika', variant_b), ('c-girlyanda', variant_c)):
     open(os.path.join(OUT, name + '.html'), 'w').write(fn())
 print('ok')
+
+# ===================== D. Classic + garland =====================
+def variant_d():
+    import math
+    html = variant_b()
+    def swag(x0, y0, x1, y1, sag, n=70):
+        return [(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + sag * 4 * u * (1 - u)) for u in (i / n for i in range(n + 1))]
+    out = []
+    for (x0, y0, x1, y1) in ((38, 21, 131, 33), (166, 33, 259, 21)):
+        pts = swag(x0, y0, x1, y1, 11)
+        out.append('<path d="M' + ' L'.join(f'{x:.2f} {y:.2f}' for x, y in pts) + '" stroke-width=".45"/>')
+        nd = []
+        for i in range(1, len(pts) - 1):
+            (ax, ay), (bx, by) = pts[i - 1], pts[i + 1]
+            t = math.atan2(by - ay, bx - ax)
+            x, y = pts[i]
+            if i % 2: continue
+            for k, sgn in enumerate((1, -1)):
+                L = 4.2 if (i // 2 + k) % 2 else 3.4
+                a = t + sgn * math.radians(42)
+                nd.append(f'M{x:.2f} {y:.2f} q{L*0.55*math.cos(a-sgn*0.2):.2f} {L*0.55*math.sin(a-sgn*0.2):.2f} {L*math.cos(a):.2f} {L*math.sin(a):.2f}')
+        out.append(f'<path d="{" ".join(nd)}" stroke-width=".24"/>')
+        # baubles at 1/3 and 2/3
+        for u, L, r, kind in ((0.36, 7, 3.0, 0), (0.68, 11, 3.6, 1)) if x0 < 148 else ((0.32, 11, 3.6, 1), (0.64, 7, 3.0, 0)):
+            x, y = pts[int(u * (len(pts) - 1))]
+            cy = y + L
+            out.append(f'<path d="M{x:.2f} {y:.2f} V{cy - r - 1.3:.2f}" stroke-width=".2"/>')
+            out.append(f'<rect x="{x-1.1:.2f}" y="{cy-r-1.4:.2f}" width="2.2" height="1.4" stroke-width=".25" fill="#fff"/>')
+            out.append(f'<circle cx="{x:.2f}" cy="{cy:.2f}" r="{r}" stroke-width=".35" fill="#fff"/>')
+            if kind == 0:
+                for k in (-0.45, 0, 0.45):
+                    w = r * math.sqrt(1 - k * k)
+                    out.append(f'<path d="M{x-w:.2f} {cy+k*r:.2f} H{x+w:.2f}" stroke-width=".2"/>')
+            else:
+                out.append(f'<ellipse cx="{x:.2f}" cy="{cy:.2f}" rx="{r*0.45:.2f}" ry="{r}" stroke-width=".2"/>')
+            out.append(f'<path d="M{x+r*0.3:.2f} {cy-r*0.72:.2f} A{r*0.8:.2f} {r*0.8:.2f} 0 0 1 {x+r*0.76:.2f} {cy-r*0.1:.2f}" stroke-width=".18"/>')
+    garland = '<g fill="none" stroke="#000" stroke-linecap="round">' + ''.join(out) + '</g>'
+    html = html.replace('</svg>', garland + '</svg>', 1)
+    # remove the plain top lines + diamonds (garland replaces them)
+    html = html.replace('M60 16 H125 M172 16 H237 M60 194', 'M60 194')
+    html = html.replace('<path d="M125 16 l2 -1.2 l2 1.2 l-2 1.2z M168 16 l2 -1.2 l2 1.2 l-2 1.2z" fill="#000" stroke="none"/>', '')
+    html = html.replace('классика</title>', 'классика мен шырша</title>')
+    return html
+
+open(os.path.join(OUT, 'd-klassika-girlyanda.html'), 'w').write(variant_d())
+print('d ok')
