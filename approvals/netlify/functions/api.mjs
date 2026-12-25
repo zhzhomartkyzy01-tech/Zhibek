@@ -6,6 +6,7 @@
 //          meta/counter    — сквозной номер заявок
 //          task/<id>       — задача финотдела: что сделать, исполнитель, срок, повтор, статус
 //          ar/<id>         — дебиторка: счёт, выставленный клиенту, условия оплаты, АВР, поступления
+//          meta/rates/<день> — курсы НБ РК на день (для пересчёта в тенге)
 //          meta/arcounter  — номер счетов клиентам;  meta/cash — остаток денег на счетах (для прогноза)
 //
 // Роли: admin (раздаёт логины и пароли), approver (можно выбрать согласующим),
@@ -179,6 +180,40 @@ const taskSum = (t) => ({
 // ---- дебиторка ----
 const TZ = process.env.TIME_ZONE || "Asia/Almaty";
 const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+// Официальные курсы Национального банка РК на дату (RSS nationalbank.kz). Храним по дням:
+// meta/rates/<YYYY-MM-DD>; если сайт НБ недоступен — отдаём последний сохранённый курс.
+const RATE_CURS = ["USD", "EUR", "RUB", "CNY"];
+function parseNbRates(xml) {
+  const rates = {};
+  for (const it of String(xml).split(/<item>/i).slice(1)) {
+    const code = (it.match(/<title>\s*([A-Z]{3})\s*<\/title>/i) || [])[1];
+    const val = Number(((it.match(/<description>\s*([\d.,]+)\s*<\/description>/i) || [])[1] || "").replace(",", "."));
+    const q = Number((it.match(/<quant>\s*(\d+)\s*<\/quant>/i) || [])[1] || 1) || 1;
+    if (code && RATE_CURS.includes(code.toUpperCase()) && val > 0) rates[code.toUpperCase()] = Math.round((val / q) * 10000) / 10000;
+  }
+  return rates;
+}
+async function getRates(st) {
+  const day = todayIso();
+  const cached = await st.get("meta/rates/" + day, { type: "json" });
+  if (cached) return cached;
+  try {
+    const [y, mo, d] = day.split("-");
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 6000);
+    const res = await fetch("https://nationalbank.kz/rss/get_rates.cfm?fdate=" + d + "." + mo + "." + y, { signal: ctl.signal });
+    clearTimeout(tm);
+    const rates = parseNbRates(await res.text());
+    if (rates.USD) {
+      const out = { date: day, rates, at: Date.now() };
+      await st.setJSON("meta/rates/" + day, out);
+      await st.setJSON("meta/rates/last", out);
+      return out;
+    }
+  } catch {}
+  const last = await st.get("meta/rates/last", { type: "json" });
+  return last ? { ...last, stale: true } : { date: day, rates: {}, stale: true };
+}
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Руководители (согласующие), бухгалтерия и администратор видят всех клиентов; ответственный — только своих.
 const seesAllAR = (u) => u.admin || u.accountant || u.approver;
@@ -365,6 +400,7 @@ export default async (req) => {
     if (!me) return fail(401, "unauthorized", "Сеанс истёк. Войдите снова.");
 
     if (path === "me" && m === "GET") return json({ user: publicUser(me) });
+    if (path === "rates" && m === "GET") return json(await getRates(st));
 
     if (path === "password" && m === "POST") {
       if (!checkPw(body.old, me)) return fail(403, "wrong_password", "Текущий пароль неверный.");

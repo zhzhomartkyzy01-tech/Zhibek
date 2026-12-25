@@ -173,6 +173,7 @@ table.t{width:100%;border-collapse:collapse}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0;word-break:break-word}
 .amount-big{font-size:26px;font-weight:800;letter-spacing:-.01em}
+.kzt{font-size:12px;font-weight:500;color:#6b7772;font-family:Inter,Arial,sans-serif;white-space:nowrap}.kzt.blk{display:block}.kzt.big{display:block;font-size:15px;margin-top:2px}
 .appr{display:flex;flex-direction:column}
 .ap{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
 .ap:last-child{border-bottom:0}
@@ -350,6 +351,14 @@ const isMemo = (r) => r.kind === "memo";
 const kindTag = (r) => isMemo(r) ? `<span class="kind" title="Служебная записка">СЗ</span>` : "";
 
 const money = (n, c) => Number(n || 0).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (CUR[c] || c || "");
+// Курс НБ РК на сегодня (сервер берёт с nationalbank.kz и хранит по дням)
+let rates = null;
+async function loadRates() { try { rates = await api("GET", "rates"); } catch { rates = null; } }
+const toKzt = (n, c) => (c === "KZT" ? Number(n || 0) : rates?.rates?.[c] ? Number(n || 0) * rates.rates[c] : null);
+const tengeStr = (v) => "≈ " + Math.round(v).toLocaleString("ru-RU") + " ₸";
+// Подпись под суммой в валюте: «≈ 2 600 000 ₸»
+const kzt = (n, c, cls = "kzt") => { const v = c === "KZT" ? null : toKzt(n, c); return v == null ? "" : `<span class="${cls}">${tengeStr(v)}</span>`; };
+const rateNote = (c) => c !== "KZT" && rates?.rates?.[c] ? `<div class="small faint">курс НБ РК на ${ymd(rates.date)}: 1 ${CUR[c] || c} = ${rates.rates[c].toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ₸${rates.stale ? " (последний доступный)" : ""}</div>` : "";
 const no = (n) => "№ " + String(n || 0).padStart(4, "0");
 const dt = (ts) => ts ? new Date(ts).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "";
 const dShort = (ts) => ts ? new Date(ts).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "";
@@ -680,14 +689,14 @@ function renderRows(rows, route) {
     <td class="num">${no(r.no)}</td>
     <td class="small nowrap">${dShort(r.created)}</td>
     <td>${kindTag(r)}<b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}${isMemo(r) ? " · " + esc(r.category) : ""}</div></td>
-    <td class="amt mono">${money(r.amount, r.currency)}</td>
+    <td class="amt mono">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</td>
     <td>${urg(r.urgency)}${r.dueDate ? `<div class="small muted nowrap">до ${ymd(r.dueDate)}</div>` : ""}</td>
     <td>${apprDots(r)}</td>
     <td>${pill(r.status)}</td>
     ${route !== "mine" ? `<td class="small">${esc(r.authorName)}</td>` : ""}
   </tr>`).join("")}</tbody></table></div>`;
   const cards = `<div class="cards">${rows.map((r) => `<a class="rc ${myTurn(r) ? "mine-turn" : ""}" href="#/req/${esc(r.id)}">
-    <div class="l1"><b>${kindTag(r)}${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}</b></div>
+    <div class="l1"><b>${kindTag(r)}${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</b></div>
     <div class="small muted">${no(r.no)} · ${esc(r.agent)} · ${dShort(r.created)}${route !== "mine" ? " · " + esc(r.authorName) : ""}</div>
     <div class="l2">${pill(r.status)} ${r.urgency !== "normal" ? urg(r.urgency) : ""} ${apprDots(r)}</div>
   </a>`).join("")}</div>`;
@@ -922,7 +931,7 @@ async function viewDetail(view, id, seq) {
       <div class="card pad stack">
         <div class="row" style="justify-content:space-between"><span class="muted">${no(r.no)} · ${dt(r.created)}</span>${pill(r.status)}</div>
         ${r.archived ? `<div class="note">📦 Сканы выгружены в архив и удалены с сайта ${dt(r.archived.at)} (${esc(r.archived.name)}).</div>` : ""}
-        <div><div class="amount-big mono">${money(r.amount, r.currency)}</div><div class="row" style="margin-top:6px">${urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
+        <div><div class="amount-big mono">${money(r.amount, r.currency)}</div>${kzt(r.amount, r.currency, "kzt big")}${rateNote(r.currency)}<div class="row" style="margin-top:6px">${urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
         <dl class="kv">
           ${memo ? `<dt>Документ</dt><dd>${kindTag(r)}Служебная записка</dd>
           <dt>Вид расхода</dt><dd>${EXP_ICON[r.expType] || ""} ${esc(EXP_TYPES[r.expType] || "")}</dd>
@@ -1104,14 +1113,16 @@ function sums(list) {
   const by = {};
   list.forEach((r) => { by[r.currency] = (by[r.currency] || 0) + r.amount; });
   const keys = Object.keys(by).sort((a, b) => (a === "KZT" ? -1 : b === "KZT" ? 1 : a.localeCompare(b)));
-  return keys.length ? keys.map((c) => `<div class="mono nowrap">${money(by[c], c)}</div>`).join("") : '<div class="faint">—</div>';
+  if (!keys.length) return '<div class="faint">—</div>';
+  const fx = keys.some((c) => c !== "KZT") && keys.every((c) => toKzt(1, c) != null);
+  return keys.map((c) => `<div class="mono nowrap">${money(by[c], c)}</div>`).join("") + (fx ? `<div class="kzt">всего ${tengeStr(keys.reduce((t, c) => t + toKzt(by[c], c), 0))}</div>` : "");
 }
 function miniRows(list, empty) {
   if (!list.length) return `<div class="small faint" style="padding:10px 0">${empty}</div>`;
   return `<div class="mini">${list.map((r) => `<a class="mrow" href="#/req/${esc(r.id)}">
     <span class="num">${no(r.no)}</span>
     <span class="mid"><b>${esc(r.client)}</b><span class="small muted">${esc(r.agent)}${r.dueDate ? " · до " + ymd(r.dueDate) : ""}</span></span>
-    <span class="right"><b class="mono nowrap">${money(r.amount, r.currency)}</b>${r.status === "pending" ? `<span class="small muted">${r.approvers.filter((a) => a.status === "approved").length}/${r.approvers.length} согл.</span>` : r.urgency !== "normal" ? urg(r.urgency) : ""}</span>
+    <span class="right"><b class="mono nowrap">${money(r.amount, r.currency)}</b>${kzt(r.amount, r.currency, "kzt blk")}${r.status === "pending" ? `<span class="small muted">${r.approvers.filter((a) => a.status === "approved").length}/${r.approvers.length} согл.</span>` : r.urgency !== "normal" ? urg(r.urgency) : ""}</span>
   </a>`).join("")}</div>`;
 }
 function viewReport(view) {
@@ -2239,6 +2250,7 @@ async function viewCash(view) {
 async function start() {
   try { me = (await api("GET", "me")).user; }
   catch { return; }
+  await Promise.race([loadRates(), new Promise((r) => setTimeout(r, 2500))]);
   if (!location.hash || location.hash === "#") location.replace("#/");
   router();
 }
