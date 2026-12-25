@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Пакетная загрузка заявок</title>
+<style>
+body{font-family:Inter,Arial,sans-serif;margin:0;background:#f3f4f2;color:#16221e}
+.w{max-width:1100px;margin:0 auto;padding:24px}
+h1{font-size:22px;margin:0 0 6px}.muted{color:#5b6863;font-size:14px}
+.card{background:#fff;border-radius:10px;padding:18px;margin-top:16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+label.b{display:block;margin:10px 0;font-weight:600}
+button{background:#ffd400;border:0;border-radius:8px;padding:10px 18px;font-weight:700;font-size:15px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}
+td,th{border-bottom:1px solid #e3e6e4;padding:6px;text-align:left;vertical-align:top}
+.ok{color:#137333;font-weight:600}.err{color:#b3261e;font-weight:600}.paper{background:#eef7ee}
+select{padding:6px;font-size:14px}
+a{color:#0d5c46}
+</style></head><body><div class="w">
+<h1>Пакетная загрузка заявок</h1>
+<div class="muted">Для бухгалтерии и администратора. Выберите файл плана (.json) и сканы (PDF). Каждая заявка создаётся один раз: повторный запуск пропускает уже внесённые.</div>
+<div class="card" id="who">Проверяю вход…</div>
+<div class="card">
+  <label class="b">1. План загрузки (.json)<br><input type="file" id="plan" accept=".json,application/json"></label>
+  <label class="b">2. Сканы (выделите все PDF сразу)<br><input type="file" id="pdfs" accept="application/pdf,image/*" multiple></label>
+  <div id="appr"></div>
+  <div id="list"></div>
+  <p><button id="go" disabled>Внести заявки</button> <span id="st" class="muted"></span></p>
+</div>
+<p class="muted"><a href="/">← На сайт</a></p>
+</div>
+<script>
+"use strict";
+const token = localStorage.getItem("appr_token");
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function api(method, path, body, raw) {
+  const r = await fetch("/api/" + path, { method, headers: { authorization: "Bearer " + token, ...(raw ? {} : { "content-type": "application/json" }) }, body: raw ? body : body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || "Ошибка " + r.status);
+  return d;
+}
+let me, people = [], plan = null, files = new Map();
+const DONE_KEY = "appr_import_done";
+const done = JSON.parse(localStorage.getItem(DONE_KEY) || "{}");
+const keyOf = (p) => p.file + "|" + p.amount + "|" + p.agent;
+const money = (n, c) => Number(n).toLocaleString("ru-RU", { minimumFractionDigits: 2 }) + " " + c;
+
+(async () => {
+  if (!token) { $("#who").innerHTML = 'Вы не вошли. <a href="/">Войдите на сайт</a> и откройте эту страницу снова.'; return; }
+  try { me = (await api("GET", "me")).user; } catch (e) { $("#who").innerHTML = 'Вход не действует. <a href="/">Войдите на сайт</a> заново.'; return; }
+  if (!me.accountant && !me.admin) { $("#who").textContent = "Эта страница только для бухгалтерии и администратора."; return; }
+  $("#who").innerHTML = "Вы вошли как <b>" + esc(me.name) + "</b> (" + esc(me.position || me.login) + ").";
+  people = (await api("GET", "approvers")).approvers;
+  if (me.approver) people.push({ login: me.login, name: me.name, position: me.position || "" });
+  const pick = (re) => (people.find((u) => re.test(u.position) || re.test(u.name)) || {}).login || "";
+  const sel = (id, label, v) => `<label class="b">${label} <select id="${id}"><option value="">—</option>${people.map((u) => `<option value="${esc(u.login)}" ${u.login === v ? "selected" : ""}>${esc(u.name)} — ${esc(u.position)}</option>`).join("")}</select></label>`;
+  $("#appr").innerHTML = sel("gd", "Генеральный директор:", pick(/генеральн/i)) + sel("gb", "Главный бухгалтер:", pick(/главн\S*\s+бухг/i));
+  $("#appr").addEventListener("change", render);
+})();
+
+$("#plan").addEventListener("change", async (e) => {
+  try { plan = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(plan)) throw 0; }
+  catch { plan = null; alert("Это не файл плана."); }
+  render();
+});
+$("#pdfs").addEventListener("change", (e) => { for (const f of e.target.files) files.set(f.name, f); render(); });
+
+function approversFor(p) {
+  const l = [$("#gd")?.value, $("#gb")?.value].filter(Boolean);
+  return [...new Set(p.paper ? l : l.filter((x) => x !== me.login))];
+}
+function render() {
+  if (!plan) { $("#list").innerHTML = ""; $("#go").disabled = true; return; }
+  let ready = 0;
+  $("#list").innerHTML = `<table><tr><th>#</th><th>Получатель</th><th>Клиент / статья</th><th>Сумма</th><th>Как</th><th>Скан</th><th>Статус</th></tr>${plan.map((p, i) => {
+    const fname = p.file.split("/").pop(), has = files.has(fname), d = done[keyOf(p)];
+    if (has && !d) ready++;
+    return `<tr class="${p.paper ? "paper" : ""}" id="r${i}"><td>${i + 1}</td><td>${esc(p.agent)}</td><td>${esc(p.client)}</td><td>${money(p.amount, p.currency)}</td><td>${p.paper ? "согласовано на бумаге, срок " + esc(p.dueDate.split("-").reverse().join(".")) : "на согласование"}</td><td>${has ? "✓ " : '<span class="err">нет </span>'}${esc(fname)}</td><td class="s">${d ? '<span class="ok">внесено № ' + d + "</span>" : ""}</td></tr>`;
+  }).join("")}</table>`;
+  const okAppr = $("#gd")?.value && $("#gb")?.value;
+  $("#go").disabled = !ready || !okAppr;
+  $("#st").textContent = !okAppr ? "Выберите генерального директора и главного бухгалтера." : ready ? "Готово к внесению: " + ready : "Нечего вносить.";
+}
+
+$("#go").addEventListener("click", async () => {
+  $("#go").disabled = true; let ok = 0, bad = 0;
+  for (const [i, p] of plan.entries()) {
+    const k = keyOf(p), f = files.get(p.file.split("/").pop());
+    if (done[k] || !f) continue;
+    const cell = $("#r" + i + " .s");
+    cell.textContent = "загружаю…";
+    try {
+      const up = await api("POST", "files?name=" + encodeURIComponent(f.name), f, true);
+      const { request: r } = await api("POST", "req", { client: p.client, agent: p.agent, amount: p.amount, currency: p.currency, urgency: p.urgency, dueDate: p.dueDate, purpose: p.purpose, approvers: approversFor(p), files: [up.id], paper: !!p.paper });
+      done[k] = r.no; localStorage.setItem(DONE_KEY, JSON.stringify(done));
+      cell.innerHTML = '<span class="ok">внесено № ' + r.no + "</span>"; ok++;
+    } catch (e) { cell.innerHTML = '<span class="err">' + esc(e.message) + "</span>"; bad++; }
+  }
+  $("#st").textContent = "Внесено: " + ok + (bad ? ", ошибок: " + bad + " (исправьте и нажмите ещё раз)" : "") + ".";
+  $("#go").disabled = false;
+});
+</script></body></html>
