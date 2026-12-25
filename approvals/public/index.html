@@ -556,6 +556,20 @@ function refreshTabs() {
   if (cur) cur.replaceWith($(".tabs", d));
 }
 let renderSeq = 0;
+// Показ из уже загруженных данных сразу, свежие — фоном; перерисовка, только если что-то изменилось
+// и пользователь сейчас ничего не вводит.
+async function swr(seq, key, loader, render) {
+  const had = cache[key];
+  if (had) { refreshTabs(); render(); }
+  const before = had ? JSON.stringify(had) : null;
+  try { await loader(true); } catch (e) { if (!had) throw e; return; }
+  if (seq !== renderSeq) return;
+  if (had) {
+    if (JSON.stringify(cache[key]) === before) return;
+    if ($(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
+  }
+  refreshTabs(); render();
+}
 async function router() {
   if (!me) return;
   const seq = ++renderSeq;
@@ -578,10 +592,7 @@ async function router() {
     if (route === "req") return viewDetail(view, arg, seq);
     if (route === "users" && me.admin) return viewUsers(view);
     if (route === "tasks" && (me.admin || me.accountant)) {
-      await loadTasks(true);
-      if (seq !== renderSeq) return;
-      refreshTabs();
-      return viewTasks(view);
+      return await swr(seq, "tasks", loadTasks, () => viewTasks(view));
     }
     if (route === "tasknew" && (me.admin || me.accountant)) return viewTaskForm(view, null);
     if (route === "deadlines" && (me.admin || (me.accountant && me.approver))) return viewDeadlines(view);
@@ -591,21 +602,12 @@ async function router() {
     if (route === "aredit") return viewARForm(view, arg);
     if (route === "ard") return viewARDetail(view, arg, seq);
     if (route === "ar" || (route === "cash" && (me.admin || me.accountant || me.approver))) {
-      await loadAR(true);
-      if (seq !== renderSeq) return;
-      refreshTabs();
-      return route === "ar" ? viewAR(view) : viewCash(view);
+      return await swr(seq, "ar", loadAR, () => (route === "ar" ? viewAR(view) : viewCash(view)));
     }
     if ((route === "report" && (me.accountant || me.admin)) || (route === "export" && me.admin)) {
-      await loadRequests(true);
-      if (seq !== renderSeq) return;
-      refreshTabs();
-      return route === "report" ? viewReport(view) : viewExport(view);
+      return await swr(seq, "requests", loadRequests, () => (route === "report" ? viewReport(view) : viewExport(view)));
     }
-    await loadRequests(true);
-    if (seq !== renderSeq) return;
-    refreshTabs();
-    viewList(view, route);
+    await swr(seq, "requests", loadRequests, () => viewList(view, route));
   } catch (e) {
     view.innerHTML = `<div class="card pad"><div class="err">${esc(e.message)}</div></div>`;
   }

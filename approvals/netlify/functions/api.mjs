@@ -125,8 +125,8 @@ function validPw(pw) {
 async function readAllReqs(st, prefix = "req/") {
   const { blobs } = await st.list({ prefix });
   const out = [];
-  for (let i = 0; i < blobs.length; i += 40) {
-    const part = await Promise.all(blobs.slice(i, i + 40).map((b) => st.get(b.key, { type: "json" })));
+  for (let i = 0; i < blobs.length; i += 150) {
+    const part = await Promise.all(blobs.slice(i, i + 150).map((b) => st.get(b.key, { type: "json" })));
     out.push(...part.filter(Boolean));
   }
   return out;
