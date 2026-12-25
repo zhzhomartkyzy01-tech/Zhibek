@@ -198,9 +198,11 @@ async function getRates(st) {
   const day = todayIso();
   const cached = await st.get("meta/rates/" + day, { type: "json" });
   if (cached) return cached;
-  try {
+  // Не стучимся к НБ чаще раза в 30 минут, если прошлая попытка не удалась
+  const fail = await st.get("meta/rates/fail", { type: "json" });
+  if (!(fail && fail.day === day && Date.now() - fail.at < 30 * 60 * 1000)) try {
     const [y, mo, d] = day.split("-");
-    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 6000);
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
     const res = await fetch("https://nationalbank.kz/rss/get_rates.cfm?fdate=" + d + "." + mo + "." + y, { signal: ctl.signal });
     clearTimeout(tm);
     const rates = parseNbRates(await res.text());
@@ -210,7 +212,8 @@ async function getRates(st) {
       await st.setJSON("meta/rates/last", out);
       return out;
     }
-  } catch {}
+    await st.setJSON("meta/rates/fail", { day, at: Date.now() });
+  } catch { await st.setJSON("meta/rates/fail", { day, at: Date.now() }).catch(() => {}); }
   const last = await st.get("meta/rates/last", { type: "json" });
   return last ? { ...last, stale: true } : { date: day, rates: {}, stale: true };
 }

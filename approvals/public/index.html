@@ -2250,9 +2250,15 @@ async function viewCash(view) {
 async function start() {
   try { me = (await api("GET", "me")).user; }
   catch { return; }
-  await Promise.race([loadRates(), new Promise((r) => setTimeout(r, 2500))]);
   if (!location.hash || location.hash === "#") location.replace("#/");
   router();
+  // Курс НБ РК — фоном, сайт его не ждёт; когда пришёл, перерисовываем экран (если пользователь ничего не вводит)
+  loadRates().then(() => {
+    const route = location.hash.slice(2).split("/")[0];
+    if (["new", "edit", "arnew", "aredit", "tasknew", "taskedit", "deadlines", "users"].includes(route)) return;
+    if (!rates?.rates?.USD || $(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
+    router();
+  });
 }
 window.addEventListener("hashchange", router);
 // Фоновое обновление счётчиков, когда вкладка открыта
