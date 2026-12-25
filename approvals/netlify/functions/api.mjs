@@ -279,12 +279,12 @@ function readFields(b, kind) {
   const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || "")) ? b.dueDate : "";
   return { client, agent, amount, currency, urgency, dueDate, purpose, ...extra };
 }
-async function readApprovers(st, me, logins) {
+async function readApprovers(st, me, logins, allowSelf = false) {
   if (!Array.isArray(logins) || !logins.length) bad("Выберите, кто согласует.");
   const uniq = [...new Set(logins.map(norm))].slice(0, 20);
   const out = [];
   for (const l of uniq) {
-    if (l === me.login) bad("Себя согласующим выбрать нельзя.");
+    if (l === me.login && !allowSelf) bad("Себя согласующим выбрать нельзя.");
     const u = LOGIN_RE.test(l) ? await st.get("users/" + l, { type: "json" }) : null;
     if (!u || u.blocked || !u.approver) bad("Сотрудник «" + l + "» не может согласовывать.");
     out.push({ login: u.login, name: u.name, position: u.position || "", status: "pending", at: null, comment: "" });
@@ -408,14 +408,22 @@ export default async (req) => {
     if (path === "req" && m === "POST") {
       const kind = body.kind === "memo" ? "memo" : "invoice";
       const f = readFields(body, kind);
-      const approvers = await readApprovers(st, me, body.approvers);
+      // paper: счёт уже согласован на бумаге (визы на скане) — вносит бухгалтерия или администратор,
+      // согласующие сразу отмечаются «согласовано», заявка уходит в оплату.
+      const paper = body.paper === true;
+      if (paper && !me.accountant && !me.admin) return fail(403, "forbidden", "Бумажное согласование вносит бухгалтерия или администратор.");
+      const approvers = await readApprovers(st, me, body.approvers, paper);
       const files = kind === "memo" && !(Array.isArray(body.files) && body.files.length) ? [] : await takeFiles(st, me, body.files);
+      if (paper && !files.length) bad("Прикрепите скан с визами.");
+      const now = Date.now();
+      if (paper) for (const a of approvers) Object.assign(a, { status: "approved", at: now, comment: "Согласовано на бумаге (виза на скане)", paper: true });
       const r = {
         id: newId(), no: await nextNo(st), kind, ...f, files, approvers,
         author: me.login, authorName: me.name, authorPosition: me.position || "",
-        status: "pending", round: 1, payment: null, history: [], created: Date.now(),
+        status: paper ? "approved" : "pending", round: 1, payment: null, history: [], created: now,
       };
-      log(r, me, "created", "Отправлено на согласование: " + approvers.map((a) => a.name).join(", "));
+      log(r, me, "created", (paper ? "Внесено по бумажному согласованию: " : "Отправлено на согласование: ") + approvers.map((a) => a.name).join(", "));
+      if (paper) log(r, { login: "system", name: "Система" }, "all_approved", "Согласовано на бумаге. Передано в бухгалтерию.");
       await st.setJSON("req/" + r.id, r, { onlyIfNew: true });
       return json({ request: r });
     }
