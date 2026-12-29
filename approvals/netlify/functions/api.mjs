@@ -257,7 +257,7 @@ const canSee = (u, r) => u.admin || u.accountant || u.director || r.author === u
 const summary = (r) => ({
   id: r.id, no: r.no, client: r.client, agent: r.agent, amount: r.amount, currency: r.currency,
   urgency: r.urgency, dueDate: r.dueDate, status: r.status, author: r.author, authorName: r.authorName,
-  kind: r.kind || "invoice", expType: r.expType || "", category: r.category || "", cost: r.cost || "",
+  kind: r.kind || "invoice", expType: r.expType || "", category: r.category || "", cost: r.cost || deriveCost(r),
   created: r.created, updated: r.updated,
   approvers: r.approvers.map((a) => ({ login: a.login, name: a.name, status: a.status })),
   paidAt: r.payment?.at || null,
@@ -296,6 +296,17 @@ async function loadFiles(st, list) {
 // Служебная записка: client = тема (за что платим), agent = получатель, purpose = обоснование.
 // Статья расходов (управленческий учёт): поставщики, ФОТ, налоги, маркетинг, прочие адм. расходы
 const COSTS = ["sup", "fot", "tax", "mkt", "adm"];
+// Статья для заявок, где её не выбрали: по тексту «клиент / за что», статьи СЗ и назначения
+const RE_FOT = /аванс.{0,25}(зп|з\/п|заработн|зарплат)|(^|[^а-яё])(зп|з\/п|фот)([^а-яё]|$)|зарплат|заработн|отпускн|преми[яию]|больничн|увольнен|ведомост/;
+const RE_TAX = /налог|(^|[^а-яё])(ипн|кпн|ндс|опв|осмс|оосмс|со|угд|сн)([^а-яё]|$)|соц\.? ?отчисл|пенсионн.{0,10}взнос/;
+function deriveCost(r) {
+  const t = [r.client, r.category, r.purpose].join(" ").toLowerCase();
+  if (RE_FOT.test(t)) return "fot";
+  if (RE_TAX.test(t)) return "tax";
+  if (/маркет|коммерч|реклам/.test(String(r.client || "").toLowerCase())) return "mkt";
+  if (/адм/.test(String(r.client || "").toLowerCase()) || (r.kind === "memo" && r.expType === "admin")) return "adm";
+  return "sup";
+}
 function readCost(b, memo, expType) {
   // не выбрана — пусто: сайт определит статью по полю «Клиент» (адм., маркетинг, ФОТ, налоги), иначе «Поставщики»
   return COSTS.includes(b.cost) ? b.cost : memo && expType === "admin" ? "adm" : "";

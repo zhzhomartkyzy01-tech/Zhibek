@@ -885,6 +885,19 @@ async function viewForm(view, editId, kindArg) {
     drawChips();
   }
 
+  // Статья расходов подсказывается по тексту (зп, аванс, отпускные → ФОТ; ИПН, НДС, ОПВ → налоги), пока её не выбрали вручную
+  let costTouched = !!r;
+  $("#cost").onchange = () => (costTouched = true);
+  const guessCost = () => {
+    if (costTouched) return;
+    const t = [$("#rf [name=client]").value, $("#rf [name=purpose]")?.value, $("#cat")?.value].join(" ").toLowerCase();
+    const g = /аванс.{0,25}(зп|з\/п|заработн|зарплат)|(^|[^а-яё])(зп|з\/п|фот)([^а-яё]|$)|зарплат|заработн|отпускн|преми[яию]|больничн|увольнен|ведомост/.test(t) ? "fot"
+      : /налог|(^|[^а-яё])(ипн|кпн|ндс|опв|осмс|оосмс|со|угд|сн)([^а-яё]|$)|соц\.? ?отчисл|пенсионн.{0,10}взнос/.test(t) ? "tax" : null;
+    if (g) $("#cost").value = g;
+  };
+  ["client", "purpose"].forEach((n) => { const el = $("#rf [name=" + n + "]"); if (el) el.addEventListener("input", guessCost); });
+  if ($("#cat")) $("#cat").addEventListener("change", guessCost);
+  document.querySelectorAll("input[name=expType]").forEach((x) => x.addEventListener("change", () => { if (costTouched) return; $("#cost").value = x.value === "admin" ? "adm" : "sup"; guessCost(); }));
   $("#rf").onsubmit = (e) => {
     e.preventDefault();
     const err = $("#ferr"); err.hidden = true;
