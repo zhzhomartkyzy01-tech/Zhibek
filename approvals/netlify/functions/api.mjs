@@ -114,7 +114,7 @@ async function allUsers(st) {
 }
 const publicUser = (u) => ({
   login: u.login, name: u.name, position: u.position || "",
-  admin: !!u.admin, approver: !!u.approver, accountant: !!u.accountant, blocked: !!u.blocked, created: u.created,
+  admin: !!u.admin, approver: !!u.approver, accountant: !!u.accountant, director: !!u.director, blocked: !!u.blocked, created: u.created,
 });
 function validLogin(login) { if (!LOGIN_RE.test(login)) bad("Логин: 3–32 латинские буквы, цифры, точка, дефис или подчёркивание."); }
 function validPw(pw) {
@@ -219,7 +219,7 @@ async function getRates(st) {
 }
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Руководители (согласующие), бухгалтерия и администратор видят всех клиентов; ответственный — только своих.
-const seesAllAR = (u) => u.admin || u.accountant || u.approver;
+const seesAllAR = (u) => u.admin || u.accountant || u.approver || u.director;
 const canSeeAR = (u, r) => seesAllAR(u) || r.owner === u.login;
 const intIn = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 function readAR(b) {
@@ -253,11 +253,11 @@ const arSummary = (r, today) => {
   };
 };
 
-const canSee = (u, r) => u.admin || u.accountant || r.author === u.login || (r.approvers || []).some((a) => a.login === u.login);
+const canSee = (u, r) => u.admin || u.accountant || u.director || r.author === u.login || (r.approvers || []).some((a) => a.login === u.login);
 const summary = (r) => ({
   id: r.id, no: r.no, client: r.client, agent: r.agent, amount: r.amount, currency: r.currency,
   urgency: r.urgency, dueDate: r.dueDate, status: r.status, author: r.author, authorName: r.authorName,
-  kind: r.kind || "invoice", expType: r.expType || "", category: r.category || "",
+  kind: r.kind || "invoice", expType: r.expType || "", category: r.category || "", cost: r.cost || "",
   created: r.created, updated: r.updated,
   approvers: r.approvers.map((a) => ({ login: a.login, name: a.name, status: a.status })),
   paidAt: r.payment?.at || null,
@@ -294,6 +294,12 @@ async function loadFiles(st, list) {
   return out;
 }
 // Служебная записка: client = тема (за что платим), agent = получатель, purpose = обоснование.
+// Статья расходов (управленческий учёт): поставщики, ФОТ, налоги, маркетинг, прочие адм. расходы
+const COSTS = ["sup", "fot", "tax", "mkt", "adm"];
+function readCost(b, memo, expType) {
+  // не выбрана — пусто: сайт определит статью по полю «Клиент» (адм., маркетинг, ФОТ, налоги), иначе «Поставщики»
+  return COSTS.includes(b.cost) ? b.cost : memo && expType === "admin" ? "adm" : "";
+}
 function readFields(b, kind) {
   const memo = kind === "memo";
   const client = clean(b.client, 200), agent = clean(b.agent, 200), purpose = clean(b.purpose, memo ? 4000 : 2000);
@@ -315,7 +321,7 @@ function readFields(b, kind) {
   const currency = CURRENCIES.includes(b.currency) ? b.currency : "KZT";
   const urgency = URGENCIES.includes(b.urgency) ? b.urgency : "normal";
   const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || "")) ? b.dueDate : "";
-  return { client, agent, amount, currency, urgency, dueDate, purpose, ...extra };
+  return { client, agent, amount, currency, urgency, dueDate, purpose, cost: readCost(b, memo, extra.expType), ...extra };
 }
 async function readApprovers(st, me, logins, allowSelf = false) {
   if (!Array.isArray(logins) || !logins.length) bad("Выберите, кто согласует.");
@@ -519,6 +525,17 @@ export default async (req) => {
           const was = r.status;
           recompute(r);
           if (was !== r.status && r.status === "approved") log(r, { login: "system", name: "Система" }, "all_approved", "Все согласовали. Передано в бухгалтерию.");
+        });
+        return json({ request: r });
+      }
+
+      if (m === "POST" && action === "cost") {
+        if (!me.accountant && !me.admin) return fail(403, "forbidden", "Статью расходов меняет бухгалтерия.");
+        if (!COSTS.includes(body.cost)) bad("Выберите статью расходов.");
+        const r = await mutate(st, key, (r) => {
+          if (r.cost === body.cost) return false;
+          r.cost = body.cost;
+          log(r, me, "cost", "Статья расходов: " + ({ sup: "Поставщики", fot: "ФОТ", tax: "Налоги", mkt: "Маркетинг", adm: "Прочие адм. расходы" })[body.cost]);
         });
         return json({ request: r });
       }
@@ -864,7 +881,7 @@ export default async (req) => {
         if (!name) bad("Напишите ФИО.");
         const u = {
           login, name, position: clean(body.position, 120), ...hashPw(body.password),
-          admin: !!body.admin, approver: !!body.approver, accountant: !!body.accountant, v: 0, created: Date.now(),
+          admin: !!body.admin, approver: !!body.approver, accountant: !!body.accountant, director: !!body.director, v: 0, created: Date.now(),
         };
         const w = await st.setJSON("users/" + login, u, { onlyIfNew: true });
         if (w?.modified === false) return fail(409, "taken", "Такой логин уже занят.");
@@ -887,7 +904,7 @@ export default async (req) => {
         if (!u) return fail(404, "not_found", "Нет такого сотрудника.");
         if (body.name !== undefined) { const n = clean(body.name, 120); if (!n) bad("Напишите ФИО."); u.name = n; }
         if (body.position !== undefined) u.position = clean(body.position, 120);
-        for (const k of ["approver", "accountant", "admin", "blocked"]) if (body[k] !== undefined) u[k] = !!body[k];
+        for (const k of ["approver", "accountant", "director", "admin", "blocked"]) if (body[k] !== undefined) u[k] = !!body[k];
         if (login === me.login && (!u.admin || u.blocked)) bad("Нельзя снять права администратора или закрыть доступ самому себе.");
         if (body.password) { validPw(body.password); Object.assign(u, hashPw(body.password)); u.fails = 0; u.lockUntil = 0; }
         if (body.password || u.blocked) u.v = (u.v || 0) + 1;

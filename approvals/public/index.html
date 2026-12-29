@@ -172,10 +172,14 @@ table.t{width:100%;border-collapse:collapse}
 .kv{display:grid;grid-template-columns:120px 1fr;gap:8px 12px;font-size:14px}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0;word-break:break-word}
-.gtot{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px 16px 4px}
+.gtot{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:12px 16px 4px}
 .gt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#f7f8f7;border:1px solid #e3e7e5;border-radius:12px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit}
 .gt:hover{border-color:#b9c4bf}.gt.on{background:#fff8d6;border-color:#ffd200;box-shadow:0 0 0 1px #ffd200 inset}
-@media(max-width:700px){.gtot{grid-template-columns:1fr;padding:10px 12px 0}}
+@media(max-width:1000px){.gtot{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 12px 0}}
+.fin{width:100%;border-collapse:collapse;font-size:14px}.fin th{font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:700;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}.fin td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}.fin tr.neg td{background:#fff6f5}
+.fin td.amt,.fin th.amt{text-align:right;white-space:nowrap}.fin tr.ftot td{font-weight:800;border-top:2px solid var(--line)}.fin td.neg{color:var(--red)}.fin td.pos{color:var(--green)}
+.fin tr{cursor:default}.finbar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:#eef1ef;margin-top:4px;min-width:90px}.finbar i{display:block;height:100%}
+.monthsw{display:flex;align-items:center;gap:6px}.monthsw b{min-width:130px;text-align:center}
 .amount-big{font-size:26px;font-weight:800;letter-spacing:-.01em}
 .kzt{font-size:12px;font-weight:500;color:#6b7772;font-family:Inter,Arial,sans-serif;white-space:nowrap}.kzt.blk{display:block}.kzt.big{display:block;font-size:15px;margin-top:2px}
 .appr{display:flex;flex-direction:column}
@@ -352,16 +356,20 @@ const EXP_CATS = {
   admin: ["Аренда и коммунальные услуги", "Связь и интернет", "Канцтовары и хозтовары", "Командировка", "Ремонт и обслуживание", "Обучение", "Представительские расходы", "Прочие административные"],
 };
 const isMemo = (r) => r.kind === "memo";
-// Вид расхода: адм. / коммерческие / операционные. Счёт по клиенту — операционный расход.
-const EXP_GROUPS = { adm: "Адм. расходы", com: "Коммерческие расходы", op: "Операционные расходы" };
+// Статья расходов (управленческий учёт). У старых заявок статьи нет — определяем по полю «Клиент».
+const EXP_GROUPS = { sup: "Поставщики", fot: "ФОТ", tax: "Налоги", mkt: "Маркетинг", adm: "Прочие адм. расходы" };
+const COST_ICON = { sup: "🚚", fot: "👥", tax: "🏛", mkt: "📣", adm: "🏢" };
 function expGroup(r) {
-  if (isMemo(r)) return r.expType === "admin" ? "adm" : "op";
+  if (EXP_GROUPS[r.cost]) return r.cost;
   const c = String(r.client || "").toLowerCase();
-  if (/адм/.test(c)) return "adm";
-  if (/коммерч|ком\. ?расход/.test(c)) return "com";
-  return "op";
+  if (/фот|зарплат|заработн/.test(c)) return "fot";
+  if (/налог/.test(c)) return "tax";
+  if (/маркет|коммерч|реклам/.test(c)) return "mkt";
+  if (/адм/.test(c) || (isMemo(r) && r.expType === "admin")) return "adm";
+  return "sup";
 }
-// Плашки «итого по видам расходов»; клик по плашке — фильтр
+const costCell = (r) => (me.accountant || me.admin) ? `<select class="i" id="costsel" style="padding:4px 8px;height:auto;width:auto">${costOpts(expGroup(r))}</select>` : `${COST_ICON[expGroup(r)]} ${EXP_GROUPS[expGroup(r)]}`;
+const costOpts = (sel) => Object.entries(EXP_GROUPS).map(([k, t]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${COST_ICON[k]} ${t}</option>`).join("");
 function groupTotals(rows, active) {
   if (!rows.length) return "";
   return `<div class="gtot">${Object.entries(EXP_GROUPS).map(([g, t]) => {
@@ -369,7 +377,7 @@ function groupTotals(rows, active) {
     const by = {}; list.forEach((r) => { by[r.currency] = (by[r.currency] || 0) + r.amount; });
     const keys = Object.keys(by).sort((a, b) => (a === "KZT" ? -1 : b === "KZT" ? 1 : a.localeCompare(b)));
     const fx = keys.length > 1 && keys.every((c) => toKzt(1, c) != null) ? `<div class="kzt">всего ${tengeStr(keys.reduce((s, c) => s + toKzt(by[c], c), 0))}</div>` : keys.length === 1 && keys[0] !== "KZT" ? kzt(by[keys[0]], keys[0], "kzt blk") : "";
-    return `<button type="button" class="gt ${active === g ? "on" : ""}" data-g="${g}"><span class="small muted">${t} · ${list.length}</span>${keys.length ? keys.map((c) => `<b class="mono nowrap">${money(by[c], c)}</b>`).join("") : '<b class="faint">—</b>'}${fx}</button>`;
+    return `<button type="button" class="gt ${active === g ? "on" : ""}" data-g="${g}"><span class="small muted">${COST_ICON[g]} ${t} · ${list.length}</span>${keys.length ? keys.map((c) => `<b class="mono nowrap">${money(by[c], c)}</b>`).join("") : '<b class="faint">—</b>'}${fx}</button>`;
   }).join("")}</div>`;
 }
 const kindTag = (r) => isMemo(r) ? `<span class="kind" title="Служебная записка">СЗ</span>` : "";
@@ -530,11 +538,12 @@ function renderShell() {
     me.approver ? ["inbox", "На согласование", c.inbox] : null,
     ["mine", "Мои заявки", c.fix],
     ["ar", "Дебиторка", c.arOver],
+    (me.admin || me.accountant || me.director) ? ["fin", "Финансы", 0] : null,
     (me.admin || me.accountant) ? ["tasks", "Задачи", c.tasks] : null,
     isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
-    (me.admin || me.accountant) ? ["all", "Все заявки", 0] : null,
-    isBuh ? ["report", "Сводка", 0] : null,
-    (me.admin || me.accountant || me.approver) ? ["cash", "Денежный поток", 0] : null,
+    (me.admin || me.accountant) ? ["all", "Все заявки", 0] : me.director ? ["all", "Кредиторка", 0] : null,
+    (isBuh || me.director) ? ["report", "Сводка", 0] : null,
+    (me.admin || me.accountant || me.approver || me.director) ? ["cash", "Денежный поток", 0] : null,
     me.admin ? ["export", "Архив", 0] : null,
     me.admin ? ["users", "Сотрудники", 0] : null,
   ].filter(Boolean);
@@ -625,10 +634,16 @@ async function router() {
     if (route === "arnew") return viewARForm(view, null);
     if (route === "aredit") return viewARForm(view, arg);
     if (route === "ard") return viewARDetail(view, arg, seq);
-    if (route === "ar" || (route === "cash" && (me.admin || me.accountant || me.approver))) {
+    if (route === "ar" || (route === "cash" && (me.admin || me.accountant || me.approver || me.director))) {
       return await swr(seq, "ar", loadAR, () => (route === "ar" ? viewAR(view) : viewCash(view)));
     }
-    if ((route === "report" && (me.accountant || me.admin)) || (route === "export" && me.admin)) {
+    if (route === "fin" && (me.admin || me.accountant || me.director)) {
+      if (!cache.requests) await loadRequests();
+      if (cache.cash === undefined) cache.cash = (await api("GET", "cash").catch(() => ({ cash: null }))).cash;
+      if (seq !== renderSeq) return;
+      return await swr(seq, "ar", loadAR, () => viewFin(view));
+    }
+    if ((route === "report" && (me.accountant || me.admin || me.director)) || (route === "export" && me.admin)) {
       return await swr(seq, "requests", loadRequests, () => (route === "report" ? viewReport(view) : viewExport(view)));
     }
     await swr(seq, "requests", loadRequests, () => viewList(view, route));
@@ -643,6 +658,7 @@ const LIST_TITLES = {
   mine: ["Мои заявки", "Счета, которые вы отправили на согласование."],
   pay: ["Бухгалтерия", "Счета, которые согласовали все. Оплатите и прикрепите платёжку."],
   all: ["Все заявки", ""],
+  credit: ["Кредиторка", "Все счета и служебные записки компании: что оплачено, что к оплате, что на согласовании."],
 };
 const listState = { q: "", status: "", kind: "", group: "", sub: { inbox: "todo", pay: "todo", mine: "active" } };
 
@@ -668,7 +684,7 @@ function viewList(view, route) {
     if (sub === "todo") list.sort((a, b) => urgRank(b) - urgRank(a) || (a.dueDate || "9").localeCompare(b.dueDate || "9") || a.created - b.created);
   } else list = all;
 
-  const [title, sub2] = LIST_TITLES[route];
+  const [title, sub2] = LIST_TITLES[route === "all" && me.director && !me.accountant && !me.admin ? "credit" : route];
   let totals = "";
   if (route === "pay" && sub === "todo" && list.length) {
     const by = {};
@@ -683,13 +699,15 @@ function viewList(view, route) {
         <input class="i" id="q" type="search" placeholder="Поиск: клиент, агент, №, сумма" value="${esc(listState.q)}">
         ${route === "all" ? `<select class="i" id="stf"><option value="">Все статусы</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${listState.status === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
         <select class="i" id="kf" style="flex:0 1 210px"><option value="">Счета и служебные записки</option><option value="invoice" ${listState.kind === "invoice" ? "selected" : ""}>Только счета</option><option value="memo" ${listState.kind === "memo" ? "selected" : ""}>Только служебные записки</option></select>
-        <select class="i" id="gf" style="flex:0 1 210px"><option value="">Все виды расходов</option>${Object.entries(EXP_GROUPS).map(([k, v]) => `<option value="${k}" ${listState.group === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select class="i" id="gf" style="flex:0 1 210px"><option value="">Все статьи расходов</option>${Object.entries(EXP_GROUPS).map(([k, v]) => `<option value="${k}" ${listState.group === k ? "selected" : ""}>${v}</option>`).join("")}</select>
         <span class="spacer"></span>
+        <button class="btn ghost sm" id="xls" title="Итоги по статьям и список — в Excel">⬇ Excel</button>
         <button class="btn ghost sm" id="refresh" title="Обновить">⟳ Обновить</button>
       </div>
       <div id="gtot"></div>
       <div id="listbody"></div>
     </div>`;
+  let shown = [];
   const draw = () => {
     const q = listState.q.trim().toLowerCase();
     let rows = list;
@@ -699,6 +717,7 @@ function viewList(view, route) {
     $("#gtot").innerHTML = groupTotals(rows, listState.group);
     $$("#gtot .gt").forEach((b) => (b.onclick = () => { listState.group = listState.group === b.dataset.g ? "" : b.dataset.g; $("#gf").value = listState.group; draw(); }));
     if (listState.group) rows = rows.filter((r) => expGroup(r) === listState.group);
+    shown = rows;
     $("#listbody").innerHTML = rows.length ? renderRows(rows, route) : `<div class="empty"><div class="big">${route === "inbox" && sub === "todo" ? "✅" : route === "pay" && sub === "todo" ? "🧾" : "📭"}</div>${q ? "Ничего не найдено." : route === "inbox" && sub === "todo" ? "Всё согласовано, новых счетов нет." : route === "pay" && sub === "todo" ? "Нет счетов к оплате." : route === "mine" ? 'Заявок пока нет. <a href="#/new">Создать первую</a>' : "Пусто."}</div>`;
   };
   draw();
@@ -706,6 +725,7 @@ function viewList(view, route) {
   if ($("#stf")) $("#stf").onchange = (e) => { listState.status = e.target.value; draw(); };
   $("#kf").onchange = (e) => { listState.kind = e.target.value; draw(); };
   $("#gf").onchange = (e) => { listState.group = e.target.value; draw(); };
+  $("#xls").onclick = () => exportCosts(shown, title + (listState.group ? " · " + EXP_GROUPS[listState.group] : "") + " · выгружено " + dt(Date.now()));
   $$("input[name=sub]").forEach((r) => (r.onchange = () => { listState.sub[route] = r.value; viewList(view, route); }));
   $("#refresh").onclick = (e) => busy(e.currentTarget, async () => { await loadRequests(true); router(); });
 }
@@ -767,6 +787,7 @@ async function viewForm(view, editId, kindArg) {
         <label class="f">Статья расхода<select class="i" name="category" id="cat">${catOpts(exp0, r?.category)}</select></label>
         <label class="f" id="refw" ${exp0 === "transport" ? "" : "hidden"}>Перевозка<input class="i" name="ref" value="${v("ref")}" placeholder="Клиент, № рейса, контейнера или вагона"></label>
       </div>` : ""}
+      <label class="f">Статья расходов<select class="i" name="cost" id="cost">${costOpts(r ? expGroup(r) : memo && exp0 === "admin" ? "adm" : "sup")}</select></label>
       <div class="drop" id="drop" ${memo ? 'style="order:9"' : ""}>
         <div style="font-size:30px">${memo ? "📎" : "📄"}</div>
         <p><b>${memo ? "Приложения (необязательно)" : "Прикрепите скан или фото счёта"}</b></p>
@@ -899,8 +920,8 @@ async function viewForm(view, editId, kindArg) {
 }
 
 // ---------- detail ----------
-const H_ICON = { archived: "📦", created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
-const H_TEXT = { created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку", archived: "" };
+const H_ICON = { cost: "🏷", archived: "📦", created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
+const H_TEXT = { cost: "", created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку", archived: "" };
 let docUrl = null;
 let pdfjs = null;
 // Показываем PDF своими силами (pdf.js): так скан со штампами виден и на Android, и на iPhone.
@@ -966,13 +987,14 @@ async function viewDetail(view, id, seq) {
         <div><div class="amount-big mono">${money(r.amount, r.currency)}</div>${kzt(r.amount, r.currency, "kzt big")}${rateNote(r.currency)}<div class="row" style="margin-top:6px">${urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
         <dl class="kv">
           ${memo ? `<dt>Документ</dt><dd>${kindTag(r)}Служебная записка</dd>
+          <dt>Статья расходов</dt><dd>${costCell(r)}</dd>
           <dt>Вид расхода</dt><dd>${EXP_ICON[r.expType] || ""} ${esc(EXP_TYPES[r.expType] || "")}</dd>
           <dt>Статья</dt><dd>${esc(r.category)}</dd>
           ${r.expType === "transport" ? `<dt>Перевозка</dt><dd>${esc(r.ref)}</dd><dt>Перевыставить</dt><dd>${r.rebill ? "<b>Да</b>, клиенту" : "Нет"}</dd>` : ""}
           <dt>За что платим</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Получатель</dt><dd><b>${esc(r.agent)}</b></dd>
           <dt>Обоснование</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>`
-          : `<dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
+          : `<dt>Статья расходов</dt><dd>${costCell(r)}</dd><dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Агент</dt><dd><b>${esc(r.agent)}</b></dd>
           ${r.purpose ? `<dt>Назначение</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>` : ""}`}
           <dt>Инициатор</dt><dd>${esc(r.authorName)}${r.authorPosition ? `<div class="small muted">${esc(r.authorPosition)}</div>` : ""}</dd>
@@ -1047,6 +1069,9 @@ async function viewDetail(view, id, seq) {
   }).catch((e) => { const f = $("#pdf"); if (f) f.innerHTML = `<div class="pv-msg">${esc(e.message)}</div>`; });
   $("#open").onclick = () => docUrl ? window.open(docUrl, "_blank") : openBlob("req/" + r.id + "/doc");
   $("#dl").onclick = (e) => busy(e.currentTarget, () => download("req/" + r.id + "/doc", fname).catch((x) => toast(x.message)));
+  if ($("#costsel")) $("#costsel").onchange = async (e) => {
+    try { await api("POST", "req/" + r.id + "/cost", { cost: e.target.value }); const c = (cache.requests || []).find((x) => x.id === r.id); if (c) c.cost = e.target.value; toast("Статья расходов: " + EXP_GROUPS[e.target.value]); } catch (x) { toast(x.message); }
+  };
   $$("[data-f]").forEach((b) => (b.onclick = () => openBlob("req/" + r.id + "/file/" + b.dataset.f)));
 
   const reload = (msg) => { if (msg) toast(msg); cache.requests = null; router(); };
@@ -1212,7 +1237,7 @@ function viewReport(view) {
     ${kpi("Ещё на согласовании", pending, plural(pending.length) + ", придут позже")}
     ${kpi("Оплачено сегодня", paidToday, plural(paidToday.length), "ok")}
   </div>
-  <div class="card" style="margin-top:14px"><div class="pad" style="padding-bottom:0"><b>По видам расходов</b> <span class="small muted">— к оплате и на согласовании</span></div><div id="rgtot">${groupTotals(open, "")}</div></div>
+  <div class="card" style="margin-top:14px"><div class="pad row" style="padding-bottom:0;justify-content:space-between"><span><b>По статьям расходов</b> <span class="small muted">— к оплате и на согласовании</span></span><button class="btn ghost sm no-print" id="rxls">⬇ Excel</button></div><div id="rgtot">${groupTotals(open, "")}</div></div>
   ${overdue.length ? `<div class="err" style="margin:14px 0">⚠ Просрочено ${plural(overdue.length)}: срок «оплатить до» уже прошёл. ${overdue.map((r) => `<a href="#/req/${esc(r.id)}">${no(r.no)}</a>`).join(", ")}</div>` : ""}
   <div class="rgrid">
     <div class="card pad stack"><div class="row" style="justify-content:space-between"><h2>🔥 Сегодня</h2><span class="small muted">${plural(payToday.length)}</span></div>
@@ -1242,6 +1267,7 @@ function viewReport(view) {
     <div class="card pad stack"><h2>Статьи расходов за месяц</h2><p class="small muted">Оплаченные служебные записки по статьям.</p>
       ${topCats.length ? `<div class="mini">${topCats.map(([c, l]) => `<div class="mrow"><span class="mid"><b>${esc(c)}</b><span class="small muted">${l.length} шт.</span></span><span class="right">${sums(l)}</span></div>`).join("")}</div>` : '<div class="small faint">В этом месяце оплаченных служебных записок нет.</div>'}</div>
   </div>`;
+  $("#rxls").onclick = () => exportCosts(open, "Сводка: к оплате и на согласовании · " + dt(Date.now()));
   $$("#rgtot .gt").forEach((b) => (b.onclick = () => { Object.assign(listState, { group: b.dataset.g, status: "", q: "" }); location.hash = "#/all"; }));
   $("#prt").onclick = () => window.print();
 }
@@ -1287,6 +1313,56 @@ async function saveBlob(blob, name) {
   a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
   return true;
+}
+// ---------- выгрузка в Excel (xlsx без библиотек: XML-листы в ZIP) ----------
+function makeXlsx(sheets) {
+  const x = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+  const col = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + (i % 26));
+  const enc = new TextEncoder();
+  const sheetXml = (sh) => {
+    const rows = sh.rows.map((row, ri) => `<row r="${ri + 1}">${row.map((v, ci) => {
+      if (v == null || v === "") return "";
+      const ref = col(ci) + (ri + 1), bold = (sh.bold || []).includes(ri) ? 1 : 0;
+      if (typeof v === "number") return `<c r="${ref}" s="${bold ? 3 : 2}"><v>${Math.round(v * 100) / 100}</v></c>`;
+      return `<c r="${ref}" t="inlineStr" s="${bold}"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+    }).join("")}</row>`).join("");
+    const cols = sh.widths ? `<cols>${sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${sh.freeze || 1}" topLeftCell="A${(sh.freeze || 1) + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData></worksheet>`;
+  };
+  const files = [
+    ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sh, i) => `<sheet name="${x(sh.name.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="# ##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((sh, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh)]),
+  ];
+  return new Blob([makeZip(files.map(([name, t]) => ({ name, data: enc.encode(t) })))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+function downloadFile(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+// Итоги по статьям + реестр заявок
+function exportCosts(rows, title) {
+  const curs = [...new Set(rows.map((r) => r.currency))].sort((a, b) => (a === "KZT" ? -1 : b === "KZT" ? 1 : a.localeCompare(b)));
+  const head = ["Статья расходов", "Кол-во", ...curs.map((c) => "Сумма, " + c), "Итого ≈ в тенге"];
+  const tot = [];
+  const lines = Object.entries(EXP_GROUPS).map(([g, t]) => {
+    const l = rows.filter((r) => expGroup(r) === g);
+    const by = curs.map((c) => l.filter((r) => r.currency === c).reduce((s, r) => s + r.amount, 0));
+    const kz = l.reduce((s, r) => s + (toKzt(r.amount, r.currency) ?? 0), 0);
+    return [t, l.length, ...by, kz];
+  });
+  const sum = (i) => lines.reduce((s, l) => s + l[i], 0);
+  const rate = rates?.date ? "Пересчёт в тенге по курсу НБ РК на " + ymd(rates.date) + ": " + curs.filter((c) => c !== "KZT").map((c) => "1 " + c + " = " + (rates.rates[c] || "?") + " ₸").join(", ") : "";
+  const s1 = { name: "Итоги по статьям", widths: [26, 9, ...curs.map(() => 18), 20], freeze: 3, bold: [2, lines.length + 3],
+    rows: [[title], [rate], head, ...lines, ["Итого", sum(1), ...curs.map((_, i) => sum(2 + i)), sum(2 + curs.length)]] };
+  const s2 = { name: "Заявки", widths: [8, 11, 24, 30, 30, 16, 7, 16, 22, 12, 12, 20],
+    rows: [["№", "Дата", "Статья расходов", "Клиент / за что", "Агент / получатель", "Сумма", "Валюта", "≈ в тенге", "Статус", "Оплатить до", "Оплачено", "Инициатор"],
+      ...rows.map((r) => [no(r.no), dShort(r.created), EXP_GROUPS[expGroup(r)], r.client, r.agent, r.amount, r.currency, toKzt(r.amount, r.currency) ?? "", STATUS[r.status], r.dueDate ? ymd(r.dueDate) : "", r.paidAt ? dShort(r.paidAt) : "", r.authorName])] };
+  downloadFile(makeXlsx([s1, s2]), "Расходы по статьям " + isoDay(new Date()) + ".xlsx");
 }
 function lastWeek() {
   const now = new Date(), mon = addDays(now, -((now.getDay() + 6) % 7) - 7);
@@ -1462,6 +1538,7 @@ function userForm(u) {
     <div class="stack" style="gap:10px">
       <label class="check"><input type="checkbox" id="rap" ${u?.approver ? "checked" : ""}><span><b>Согласующий</b><div class="small muted">Его можно выбрать, чтобы согласовать счёт</div></span></label>
       <label class="check"><input type="checkbox" id="rac" ${u?.accountant ? "checked" : ""}><span><b>Бухгалтерия</b><div class="small muted">Видит все счета, отмечает оплату и прикрепляет платёжку</div></span></label>
+      <label class="check"><input type="checkbox" id="rdi" ${u?.director ? "checked" : ""}><span><b>Руководство</b><div class="small muted">Видит все счета (кредиторку), дебиторку, сводку и финансы. Только просмотр</div></span></label>
       <label class="check"><input type="checkbox" id="rad" ${u?.admin ? "checked" : ""}><span><b>Администратор</b><div class="small muted">Выдаёт логины и пароли, видит всё</div></span></label>
       ${isNew ? "" : `<label class="check"><input type="checkbox" id="rbl" ${u?.blocked ? "checked" : ""}><span><b style="color:var(--red)">Закрыть доступ</b><div class="small muted">Сотрудник не сможет войти (например, уволился). История сохранится.</div></span></label>`}
     </div>
@@ -1477,7 +1554,7 @@ function userForm(u) {
   };
   $("#ucx").onclick = m.close;
   $("#uok").onclick = (e) => busy(e.currentTarget, async () => {
-    const body = { name: $("#un").value, position: $("#upos").value, approver: $("#rap").checked, accountant: $("#rac").checked, admin: $("#rad").checked };
+    const body = { name: $("#un").value, position: $("#upos").value, approver: $("#rap").checked, accountant: $("#rac").checked, director: $("#rdi").checked, admin: $("#rad").checked };
     const pw = $("#upw").value.trim();
     try {
       if (isNew) {
@@ -2278,6 +2355,102 @@ async function viewCash(view) {
   if ($("#cbs")) $("#cbs").onclick = (e) => busy(e.currentTarget, async () => {
     try { await api("POST", "cash", { ...(cash?.bal || {}), [cur]: $("#cbal").value }); toast("Остаток сохранён"); viewCash(view); } catch (x) { toast(x.message); }
   });
+}
+
+// ---------- финансы: доходы, расходы по статьям, план и кассовый разрыв в одном окне ----------
+const finState = { m: "" };
+function viewFin(view) {
+  const items = cache.ar?.items || [], reqs = cache.requests || [], cash = cache.cash;
+  const today = todayIso(), curM = today.slice(0, 7);
+  const m = finState.m || curM, isCur = m === curM, isPast = m < curM;
+  const mEnd = m + "-31";
+  const K = (n, c) => toKzt(n, c) ?? 0;
+  const noRate = [...new Set([...reqs.map((r) => r.currency), ...items.map((r) => r.currency)])].filter((c) => toKzt(1, c) == null);
+  const live = items.filter((r) => r.state !== "cancelled" && !r.cancelled);
+  // доходы
+  const incFact = live.reduce((s, r) => s + r.payments.filter((p) => p.date.slice(0, 7) === m).reduce((a, p) => a + K(p.amount, r.currency), 0), 0);
+  let incPlan = 0, incOver = 0, incAvr = 0;
+  for (const r of live) for (const p of r.parts || []) {
+    if (!(p.left > 0)) continue;
+    if (!p.due) { incAvr += K(p.left, r.currency); continue; }
+    if (p.due < today) incOver += K(p.left, r.currency);
+    else if (p.due.slice(0, 7) === m || (isCur && p.due <= mEnd && p.due >= today)) incPlan += K(p.left, r.currency);
+  }
+  // расходы по статьям
+  const inMonth = (r) => (r.dueDate ? r.dueDate.slice(0, 7) <= m : isCur) && (isCur || !isPast);
+  const rows = Object.entries(EXP_GROUPS).map(([g, t]) => {
+    const l = reqs.filter((r) => expGroup(r) === g);
+    const fact = l.filter((r) => r.status === "paid" && r.paidAt && isoDay(r.paidAt).slice(0, 7) === m).reduce((s, r) => s + K(r.amount, r.currency), 0);
+    const ap = isPast ? 0 : l.filter((r) => r.status === "approved" && inMonth(r)).reduce((s, r) => s + K(r.amount, r.currency), 0);
+    const pe = isPast ? 0 : l.filter((r) => r.status === "pending" && inMonth(r)).reduce((s, r) => s + K(r.amount, r.currency), 0);
+    return { g, t, fact, ap, pe, all: fact + ap + pe };
+  });
+  const TT = (k) => rows.reduce((s, r) => s + r[k], 0);
+  const outFact = TT("fact"), outPlan = TT("ap") + TT("pe");
+  const bal0 = cash?.bal ? Object.entries(cash.bal).reduce((s, [c, v]) => s + K(v, c), 0) : null;
+  const endBal = bal0 != null && isCur ? bal0 + incPlan - outPlan : null;
+  // кассовый разрыв по неделям (все валюты в тенге)
+  const mon0 = addDays(new Date(), -((new Date().getDay() + 6) % 7)); mon0.setHours(0, 0, 0, 0);
+  const weeks = [...Array(6)].map((_, i) => { const a = addDays(mon0, i * 7); return { from: isoDay(a), to: isoDay(addDays(a, 6)), inn: 0, out: 0 }; });
+  const wk = (iso) => weeks.find((w) => iso >= w.from && iso <= w.to);
+  for (const r of live) for (const p of r.parts || []) { if (p.left > 0 && p.due && p.due >= today) { const w = wk(p.due); if (w) w.inn += K(p.left, r.currency); } }
+  for (const r of reqs.filter((r) => r.status === "approved" || r.status === "pending")) { const w = !r.dueDate || r.dueDate < weeks[0].from ? weeks[0] : wk(r.dueDate); if (w) w.out += K(r.amount, r.currency); }
+  let b = bal0 ?? 0, gap = null;
+  for (const w of weeks) { w.start = b; b += w.inn - w.out; w.end = b; if (b < 0 && !gap) gap = w; }
+  const tg = (v) => Math.round(v).toLocaleString("ru-RU") + " ₸";
+  const sg = (v) => (v < 0 ? "− " : v > 0 ? "+ " : "") + tg(Math.abs(v));
+  const maxAll = Math.max(1, ...rows.map((r) => r.all));
+  const wl = (w) => ymd(w.from).slice(0, 5) + "–" + ymd(w.to).slice(0, 5);
+  const [yy, mm] = m.split("-").map(Number);
+  const shift = (d) => { const x = new Date(yy, mm - 1 + d, 1); finState.m = x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0"); viewFin(view); };
+  view.innerHTML = `
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Финансы</h1>
+    <p class="muted small">Доходы, расходы по статьям, план и кассовый разрыв в одном окне. Все валюты пересчитаны в тенге${rates?.date ? " по курсу НБ РК на " + ymd(rates.date) : ""}.</p></div>
+    <div class="monthsw"><button class="btn sm" id="fprev">‹</button><b>${MONTHS_GEN[mm - 1]} ${yy}</b><button class="btn sm" id="fnext">›</button></div>
+    <button class="btn" id="fxls">⬇ Excel</button></div>
+  ${noRate.length ? `<div class="note" style="margin-bottom:14px">Нет курса для ${noRate.join(", ")} — эти суммы не вошли в итоги.</div>` : ""}
+  <div class="kpis">
+    <div class="kpi ok"><div class="small muted">Поступило от клиентов</div><div class="kv2"><div class="mono">${tg(incFact)}</div></div><div class="small faint">факт за ${MONTHS_GEN[mm - 1]}</div></div>
+    <div class="kpi"><div class="small muted">Оплачено</div><div class="kv2"><div class="mono">${tg(outFact)}</div></div><div class="small faint">факт за ${MONTHS_GEN[mm - 1]}</div></div>
+    <div class="kpi ${incFact - outFact < 0 ? "hot" : "ok"}"><div class="small muted">Поступило − оплачено</div><div class="kv2"><div class="mono">${sg(incFact - outFact)}</div></div><div class="small faint">чистый поток за месяц</div></div>
+    <div class="kpi ${gap ? "hot" : "ok"}"><div class="small muted">${gap ? "Кассовый разрыв" : "Разрыва не видно"}</div><div class="kv2"><div class="mono">${gap ? tg(gap.end) : tg(b)}</div></div><div class="small faint">${gap ? "на неделе " + wl(gap) : "остаток через 6 недель"}${bal0 == null ? " · остаток на счетах не указан" : ""}</div></div>
+  </div>
+  <div class="card pad stack" style="margin-top:14px">
+    <h2>Доходы и расходы: ${MONTHS_GEN[mm - 1]} ${yy}</h2>
+    <div class="tbl" style="display:block;overflow-x:auto"><table class="fin"><thead><tr><th>Статья</th><th class="amt">Факт</th><th class="amt">${isPast ? "" : "План: согласовано"}</th><th class="amt">${isPast ? "" : "План: на согласовании"}</th><th class="amt">Итого</th><th style="width:150px">Доля</th></tr></thead><tbody>
+      <tr><td><b>💰 Поступления от клиентов</b><div class="small muted">план — по срокам оплаты из дебиторки</div></td><td class="amt mono pos">${tg(incFact)}</td><td class="amt mono">${isPast ? "" : tg(incPlan)}</td><td></td><td class="amt mono"><b>${tg(incFact + (isPast ? 0 : incPlan))}</b></td><td class="small muted">${incOver ? `просрочено клиентами: <b style="color:var(--red)">${tg(incOver)}</b>` : ""}${incAvr ? `<div>ждут АВР: ${tg(incAvr)}</div>` : ""}</td></tr>
+      ${rows.map((r) => `<tr><td><a href="#/all" data-g="${r.g}">${COST_ICON[r.g]} ${r.t}</a></td><td class="amt mono">${tg(r.fact)}</td><td class="amt mono">${isPast ? "" : tg(r.ap)}</td><td class="amt mono muted">${isPast ? "" : tg(r.pe)}</td><td class="amt mono"><b>${tg(r.all)}</b></td>
+        <td><div class="finbar"><i style="width:${(r.fact / maxAll) * 100}%;background:#1f6f4a"></i><i style="width:${(r.ap / maxAll) * 100}%;background:#ffd200"></i><i style="width:${(r.pe / maxAll) * 100}%;background:#e8dca0"></i></div></td></tr>`).join("")}
+      <tr class="ftot"><td>Итого расходы</td><td class="amt mono">${tg(outFact)}</td><td class="amt mono">${isPast ? "" : tg(TT("ap"))}</td><td class="amt mono">${isPast ? "" : tg(TT("pe"))}</td><td class="amt mono">${tg(outFact + outPlan)}</td><td></td></tr>
+      <tr class="ftot"><td>Поступления − расходы</td><td class="amt mono ${incFact - outFact < 0 ? "neg" : "pos"}">${sg(incFact - outFact)}</td><td colspan="2" class="amt mono ${incPlan - outPlan < 0 ? "neg" : "pos"}">${isPast ? "" : "план: " + sg(incPlan - outPlan)}</td><td class="amt mono ${incFact + incPlan - outFact - outPlan < 0 ? "neg" : "pos"}">${sg(incFact + (isPast ? 0 : incPlan) - outFact - (isPast ? 0 : outPlan))}</td><td></td></tr>
+    </tbody></table></div>
+    <div class="small muted"><span style="color:#1f6f4a">■</span> оплачено &nbsp; <span style="color:#ffd200">■</span> согласовано, к оплате &nbsp; <span style="color:#c9b860">■</span> на согласовании. Нажмите на статью — откроется список заявок.</div>
+    ${endBal != null ? `<div class="note">Остаток на счетах сейчас: <b>${tg(bal0)}</b>. Если всё придёт и всё оплатим по плану, на конец месяца останется <b style="color:${endBal < 0 ? "var(--red)" : "var(--green)"}">${tg(endBal)}</b>.</div>` : ""}
+  </div>
+  <div class="card pad stack" style="margin-top:16px">
+    <div class="row" style="justify-content:space-between"><h2>Кассовый разрыв: ближайшие 6 недель</h2><a class="small" href="#/cash">Подробно по валютам →</a></div>
+    <div class="tbl" style="display:block;overflow-x:auto"><table class="fin"><thead><tr><th>Неделя</th><th class="amt">Придёт от клиентов</th><th class="amt">Нужно оплатить</th><th class="amt">Итог недели</th><th class="amt">Остаток на конец</th></tr></thead><tbody>
+      ${weeks.map((w, i) => `<tr class="${w.end < 0 ? "neg" : ""}"><td><b>${i === 0 ? "Эта неделя" : i === 1 ? "Следующая" : "Через " + i + " нед."}</b> <span class="small muted">${wl(w)}</span></td><td class="amt mono pos">${w.inn ? "+ " + tg(w.inn) : "—"}</td><td class="amt mono">${w.out ? "− " + tg(w.out) : "—"}</td><td class="amt mono ${w.inn - w.out < 0 ? "neg" : "pos"}">${sg(w.inn - w.out)}</td><td class="amt mono ${w.end < 0 ? "neg" : ""}"><b>${tg(w.end)}</b></td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="small muted">Платежи без срока «оплатить до» поставлены на эту неделю. Просроченная дебиторка в прогноз не входит.</div>
+  </div>`;
+  $("#fprev").onclick = () => shift(-1);
+  $("#fnext").onclick = () => shift(1);
+  $$("a[data-g]").forEach((a) => (a.onclick = () => Object.assign(listState, { group: a.dataset.g, status: "", q: "" })));
+  $("#fxls").onclick = () => {
+    const per = MONTHS_GEN[mm - 1] + " " + yy;
+    const s1 = { name: "Доходы и расходы", widths: [30, 18, 20, 22, 18], freeze: 3, bold: [2, rows.length + 4, rows.length + 5],
+      rows: [["Финансы: " + per + " (в тенге" + (rates?.date ? ", курс НБ РК на " + ymd(rates.date) : "") + ")"], [],
+        ["Статья", "Факт", "План: согласовано", "План: на согласовании", "Итого"],
+        ["Поступления от клиентов", incFact, isPast ? "" : incPlan, "", incFact + (isPast ? 0 : incPlan)],
+        ...rows.map((r) => [r.t, r.fact, isPast ? "" : r.ap, isPast ? "" : r.pe, r.all]),
+        ["Итого расходы", outFact, isPast ? "" : TT("ap"), isPast ? "" : TT("pe"), outFact + outPlan],
+        ["Поступления − расходы", incFact - outFact, "", "", incFact + (isPast ? 0 : incPlan) - outFact - (isPast ? 0 : outPlan)],
+        [], ["Просрочено клиентами", incOver], ["Ждут подписания АВР", incAvr], ["Остаток на счетах сейчас", bal0 ?? ""]] };
+    const s2 = { name: "Кассовый разрыв", widths: [22, 20, 20, 18, 20],
+      rows: [["Неделя", "Придёт от клиентов", "Нужно оплатить", "Итог недели", "Остаток на конец"], ...weeks.map((w) => [wl(w), w.inn, w.out, w.inn - w.out, w.end])] };
+    downloadFile(makeXlsx([s1, s2]), "Финансы " + m + ".xlsx");
+  };
 }
 
 // ---------- start ----------
