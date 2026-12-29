@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Согласование счетов · Zhebe</title>
+<title>Согласование счетов</title>
 <meta name="description" content="Согласование счетов на оплату для менеджеров, логистов и бухгалтерии.">
 <meta name="theme-color" content="#0d241e">
 <meta name="robots" content="noindex,nofollow">
@@ -176,6 +176,7 @@ select.i.urgsel{width:auto;flex:none;height:auto;min-height:0;padding:4px 30px 4
 .cosw{background:#1b3a2f;color:#fff;border:1px solid #2c5244;border-radius:999px;padding:7px 30px 7px 14px;font:inherit;font-size:14px;font-weight:700;max-width:260px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#ffd200 50%),linear-gradient(135deg,#ffd200 50%,transparent 50%);background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer}
 .cosw option{color:#13201b;background:#fff}
 .coplate{font-weight:800;font-size:13px;color:#13201b;padding:0 10px;display:inline-flex;align-items:center;white-space:nowrap}
+.auth .logo.neutral{padding:0;background:none}.auth .logo.neutral img{height:56px;width:56px}
 .cotag{display:inline-block;font-size:11px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .cohead{display:inline-block;font-size:13px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:4px}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover{color:var(--ink,#13201b)}
@@ -541,7 +542,7 @@ async function renderAuth() {
   const setup = !hasUsers;
   app.innerHTML = `
   <div class="auth"><form class="card pad stack" id="authf" autocomplete="on">
-    <div class="row" style="justify-content:space-between;align-items:flex-start"><span class="logo"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span>${langSwitch()}</div>
+    <div class="row" style="justify-content:space-between;align-items:flex-start"><span class="logo neutral"><img src="icon.svg" alt=""></span>${langSwitch()}</div>
     <div class="stack" style="gap:4px">
       <h1>${setup ? "Первый запуск" : "Согласование счетов"}</h1>
       <p class="muted small">${setup ? "Создайте аккаунт администратора. Потом вы сами выдадите логины и пароли менеджерам, логистам и бухгалтерии." : "Войдите с логином и паролем, которые выдал администратор."}</p>
@@ -569,11 +570,10 @@ async function renderAuth() {
 
 // ---------- shell ----------
 function counts() {
-  const list = cache.requests || [], every = cache.reqAll || list;
-  // «На согласование» и «Мои заявки» — по всем компаниям, чтобы ничего не пропустить
-  const inbox = every.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")).length;
+  const list = cache.requests || [];
+  const inbox = list.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")).length;
   const pay = list.filter((r) => r.status === "approved").length;
-  const fix = every.filter((r) => r.author === me.login && r.status === "rejected").length;
+  const fix = list.filter((r) => r.author === me.login && r.status === "rejected").length;
   const arOver = (cache.ar?.items || []).filter((r) => r.state === "overdue" && (me.accountant || r.owner === me.login)).length;
   const tc = cache.tasks, tToday = tc?.today || "";
   const tasks = (tc?.items || []).filter((t) => t.status !== "done" && ((t.assignee === me.login && t.due <= tToday && t.status !== "check") || (tc.chief && t.status === "check"))).length;
@@ -715,8 +715,7 @@ const listState = { q: "", status: "", kind: "", group: "", urg: "", usort: 0, s
 
 function viewList(view, route) {
   if (!LIST_TITLES[route]) { location.replace("#/"); return; }
-  const personal = route === "inbox" || route === "mine";
-  const all = (personal ? cache.reqAll : cache.requests) || [];
+  const all = cache.requests || [];
   const subs = {
     inbox: [["todo", "Ждут меня"], ["done", "Я уже решил(а)"]],
     mine: [["active", "В работе"], ["all", "Все мои"]],
@@ -746,7 +745,7 @@ function viewList(view, route) {
     totals = `<div class="totals">${Object.entries(by).map(([c, s]) => `<div class="total"><span class="small muted">К оплате, ${esc(c)}</span><b class="mono">${money(s, c)}</b></div>`).join("")}</div>`;
   }
   view.innerHTML = `
-    <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>${title}${multiCo() ? `<span class="cohead">${esc(curCo && !personal ? coShort(curCo) : "Все компании")}</span>` : ""}</h1>${sub2 ? `<p class="muted small">${sub2}</p>` : ""}</div>${totals}</div>
+    <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>${title}${multiCo() ? `<span class="cohead">${esc(curCo ? coShort(curCo) : "Все компании")}</span>` : ""}</h1>${sub2 ? `<p class="muted small">${sub2}</p>` : ""}</div>${totals}</div>
     <div class="card">
       <div class="toolbar">
         ${subs ? `<div class="seg" style="flex:none">${subs.map(([k, t]) => `<label><input type="radio" name="sub" value="${k}" ${k === sub ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>` : ""}
@@ -799,7 +798,7 @@ function renderRows(rows, route) {
   ${rows.map((r) => `<tr data-id="${esc(r.id)}" class="${myTurn(r) ? "mine-turn" : ""}">
     <td class="num">${no(r.no)}</td>
     <td class="small nowrap">${dShort(r.created)}</td>
-    <td>${coTag(r, route === "inbox" || route === "mine")}${kindTag(r)}<b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}${isMemo(r) ? " · " + esc(r.category) : ""}</div></td>
+    <td>${coTag(r)}${kindTag(r)}<b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}${isMemo(r) ? " · " + esc(r.category) : ""}</div></td>
     <td class="amt mono">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</td>
     <td>${urg(r.urgency)}${r.dueDate ? `<div class="small muted nowrap">до ${ymd(r.dueDate)}</div>` : ""}</td>
     <td>${apprDots(r)}</td>
@@ -807,7 +806,7 @@ function renderRows(rows, route) {
     ${route !== "mine" ? `<td class="small">${esc(r.authorName)}</td>` : ""}
   </tr>`).join("")}</tbody></table></div>`;
   const cards = `<div class="cards">${rows.map((r) => `<a class="rc ${myTurn(r) ? "mine-turn" : ""}" href="#/req/${esc(r.id)}">
-    <div class="l1"><b>${coTag(r, route === "inbox" || route === "mine")}${kindTag(r)}${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</b></div>
+    <div class="l1"><b>${coTag(r)}${kindTag(r)}${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</b></div>
     <div class="small muted">${no(r.no)} · ${esc(r.agent)} · ${dShort(r.created)}${route !== "mine" ? " · " + esc(r.authorName) : ""}</div>
     <div class="l2">${pill(r.status)} ${r.urgency !== "normal" ? urg(r.urgency) : ""} ${apprDots(r)}</div>
   </a>`).join("")}</div>`;
