@@ -172,6 +172,7 @@ table.t{width:100%;border-collapse:collapse}
 .kv{display:grid;grid-template-columns:120px 1fr;gap:8px 12px;font-size:14px}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0;word-break:break-word}
+select.i.urgsel{width:auto;flex:none;height:auto;min-height:0;padding:4px 30px 4px 12px;border-radius:999px;font-size:13px;font-weight:700}select.i.urgsel.su-urgent{background-color:#fff1dc;color:#9a5b00;border-color:#f3c27a}select.i.urgsel.su-asap{background-color:#fde4e1;color:#b42318;border-color:#f2a49b}
 .gtot{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:12px 16px 4px}
 .gt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#f7f8f7;border:1px solid #e3e7e5;border-radius:12px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit}
 .gt:hover{border-color:#b9c4bf}.gt.on{background:#fff8d6;border-color:#ffd200;box-shadow:0 0 0 1px #ffd200 inset}
@@ -660,7 +661,7 @@ const LIST_TITLES = {
   all: ["Все заявки", ""],
   credit: ["Кредиторка", "Все счета и служебные записки компании: что оплачено, что к оплате, что на согласовании."],
 };
-const listState = { q: "", status: "", kind: "", group: "", sub: { inbox: "todo", pay: "todo", mine: "active" } };
+const listState = { q: "", status: "", kind: "", group: "", urg: "", sub: { inbox: "todo", pay: "todo", mine: "active" } };
 
 function viewList(view, route) {
   if (!LIST_TITLES[route]) { location.replace("#/"); return; }
@@ -700,6 +701,7 @@ function viewList(view, route) {
         ${subs ? `<div class="seg" style="flex:none">${subs.map(([k, t]) => `<label><input type="radio" name="sub" value="${k}" ${k === sub ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>` : ""}
         <input class="i" id="q" type="search" placeholder="Поиск: клиент, агент, №, сумма" value="${esc(listState.q)}">
         ${route === "all" ? `<select class="i" id="stf"><option value="">Все статусы</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${listState.status === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
+        <select class="i" id="uf" style="flex:0 1 170px"><option value="">Любая срочность</option>${Object.entries(URG).reverse().map(([k, v]) => `<option value="${k}" ${listState.urg === k ? "selected" : ""}>${v}</option>`).join("")}</select>
         <select class="i" id="kf" style="flex:0 1 210px"><option value="">Счета и служебные записки</option><option value="invoice" ${listState.kind === "invoice" ? "selected" : ""}>Только счета</option><option value="memo" ${listState.kind === "memo" ? "selected" : ""}>Только служебные записки</option></select>
         <select class="i" id="gf" style="flex:0 1 210px"><option value="">Все статьи расходов</option>${Object.entries(EXP_GROUPS).map(([k, v]) => `<option value="${k}" ${listState.group === k ? "selected" : ""}>${v}</option>`).join("")}</select>
         <span class="spacer"></span>
@@ -715,6 +717,7 @@ function viewList(view, route) {
     let rows = list;
     if (route === "all" && listState.status) rows = rows.filter((r) => r.status === listState.status);
     if (listState.kind) rows = rows.filter((r) => (r.kind || "invoice") === listState.kind);
+    if (listState.urg) rows = rows.filter((r) => r.urgency === listState.urg);
     if (q) rows = rows.filter((r) => [no(r.no), String(r.no), r.client, r.agent, r.authorName, r.category || "", isMemo(r) ? "сз служебная записка" : "", String(r.amount), money(r.amount, r.currency)].join(" ").toLowerCase().includes(q));
     $("#gtot").innerHTML = groupTotals(rows, listState.group);
     $$("#gtot .gt").forEach((b) => (b.onclick = () => { listState.group = listState.group === b.dataset.g ? "" : b.dataset.g; $("#gf").value = listState.group; draw(); }));
@@ -726,6 +729,7 @@ function viewList(view, route) {
   $("#q").oninput = (e) => { listState.q = e.target.value; draw(); };
   if ($("#stf")) $("#stf").onchange = (e) => { listState.status = e.target.value; draw(); };
   $("#kf").onchange = (e) => { listState.kind = e.target.value; draw(); };
+  $("#uf").onchange = (e) => { listState.urg = e.target.value; draw(); };
   $("#gf").onchange = (e) => { listState.group = e.target.value; draw(); };
   $("#xls").onclick = () => exportCosts(shown, title + (listState.group ? " · " + EXP_GROUPS[listState.group] : "") + " · выгружено " + dt(Date.now()));
   $$("input[name=sub]").forEach((r) => (r.onchange = () => { listState.sub[route] = r.value; viewList(view, route); }));
@@ -935,8 +939,8 @@ async function viewForm(view, editId, kindArg) {
 }
 
 // ---------- detail ----------
-const H_ICON = { cost: "🏷", archived: "📦", created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
-const H_TEXT = { cost: "", created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку", archived: "" };
+const H_ICON = { urgency: "⚡", cost: "🏷", archived: "📦", created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
+const H_TEXT = { urgency: "", cost: "", created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку", archived: "" };
 let docUrl = null;
 let pdfjs = null;
 // Показываем PDF своими силами (pdf.js): так скан со штампами виден и на Android, и на iPhone.
@@ -999,7 +1003,7 @@ async function viewDetail(view, id, seq) {
       <div class="card pad stack">
         <div class="row" style="justify-content:space-between"><span class="muted">${no(r.no)} · ${dt(r.created)}</span>${pill(r.status)}</div>
         ${r.archived ? `<div class="note">📦 Сканы выгружены в архив и удалены с сайта ${dt(r.archived.at)} (${esc(r.archived.name)}).</div>` : ""}
-        <div><div class="amount-big mono">${money(r.amount, r.currency)}</div>${kzt(r.amount, r.currency, "kzt big")}${rateNote(r.currency)}<div class="row" style="margin-top:6px">${urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
+        <div><div class="amount-big mono">${money(r.amount, r.currency)}</div>${kzt(r.amount, r.currency, "kzt big")}${rateNote(r.currency)}<div class="row" style="margin-top:6px">${(me.accountant || me.admin) && !["paid", "cancelled"].includes(r.status) ? `<select class="i urgsel su-${esc(r.urgency)}" id="urgsel" title="Срочность (меняет бухгалтерия)">${Object.entries(URG).map(([k, v]) => `<option value="${k}" ${r.urgency === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
         <dl class="kv">
           ${memo ? `<dt>Документ</dt><dd>${kindTag(r)}Служебная записка</dd>
           <dt>Статья расходов</dt><dd>${costCell(r)}</dd>
@@ -1084,6 +1088,10 @@ async function viewDetail(view, id, seq) {
   }).catch((e) => { const f = $("#pdf"); if (f) f.innerHTML = `<div class="pv-msg">${esc(e.message)}</div>`; });
   $("#open").onclick = () => docUrl ? window.open(docUrl, "_blank") : openBlob("req/" + r.id + "/doc");
   $("#dl").onclick = (e) => busy(e.currentTarget, () => download("req/" + r.id + "/doc", fname).catch((x) => toast(x.message)));
+  if ($("#urgsel")) $("#urgsel").onchange = async (e) => {
+    const v = e.target.value;
+    try { await api("POST", "req/" + r.id + "/urgency", { urgency: v }); const c = (cache.requests || []).find((x) => x.id === r.id); if (c) c.urgency = v; e.target.className = "i urgsel su-" + v; toast("Срочность: " + T(URG[v])); } catch (x) { toast(x.message); e.target.value = r.urgency; }
+  };
   if ($("#costsel")) $("#costsel").onchange = async (e) => {
     try { await api("POST", "req/" + r.id + "/cost", { cost: e.target.value }); const c = (cache.requests || []).find((x) => x.id === r.id); if (c) c.cost = e.target.value; toast("Статья расходов: " + EXP_GROUPS[e.target.value]); } catch (x) { toast(x.message); }
   };

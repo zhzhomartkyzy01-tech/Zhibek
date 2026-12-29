@@ -540,6 +540,19 @@ export default async (req) => {
         return json({ request: r });
       }
 
+      // Срочность меняет бухгалтерия без повторного согласования
+      if (m === "POST" && action === "urgency") {
+        if (!me.accountant && !me.admin) return fail(403, "forbidden", "Срочность меняет бухгалтерия.");
+        if (!URGENCIES.includes(body.urgency)) bad("Выберите срочность.");
+        const r = await mutate(st, key, (r) => {
+          if (r.status === "paid" || r.status === "cancelled") throw new HttpError(409, "closed", "Заявка уже закрыта.");
+          if (r.urgency === body.urgency) return false;
+          r.urgency = body.urgency;
+          log(r, me, "urgency", "Срочность: " + ({ normal: "Обычная", urgent: "Срочно", asap: "Очень срочно" })[body.urgency]);
+        });
+        return json({ request: r });
+      }
+
       if (m === "POST" && action === "cost") {
         if (!me.accountant && !me.admin) return fail(403, "forbidden", "Статью расходов меняет бухгалтерия.");
         if (!COSTS.includes(body.cost)) bad("Выберите статью расходов.");
