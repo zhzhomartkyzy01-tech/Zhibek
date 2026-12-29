@@ -676,6 +676,8 @@ function viewList(view, route) {
     const mine = all.filter((r) => r.approvers.some((a) => a.login === me.login));
     list = sub === "todo" ? mine.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending"))
                           : mine.filter((r) => !(r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")));
+    // сначала «очень срочно», потом «срочно», потом обычные; внутри — по сроку «оплатить до», потом новые выше
+    if (sub === "todo") list.sort((a, b) => urgRank(b) - urgRank(a) || (a.dueDate || "9").localeCompare(b.dueDate || "9") || b.created - a.created);
   } else if (route === "mine") {
     const mine = all.filter((r) => r.author === me.login);
     list = sub === "active" ? mine.filter((r) => ["pending", "rejected", "approved"].includes(r.status)) : mine;
