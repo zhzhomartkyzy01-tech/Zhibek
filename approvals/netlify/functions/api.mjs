@@ -115,6 +115,7 @@ async function allUsers(st) {
 const publicUser = (u) => ({
   login: u.login, name: u.name, position: u.position || "",
   admin: !!u.admin, approver: !!u.approver, accountant: !!u.accountant, director: !!u.director, blocked: !!u.blocked, created: u.created,
+  companies: Array.isArray(u.companies) ? u.companies : [],
 });
 function validLogin(login) { if (!LOGIN_RE.test(login)) bad("Логин: 3–32 латинские буквы, цифры, точка, дефис или подчёркивание."); }
 function validPw(pw) {
@@ -135,8 +136,8 @@ async function readAllReqs(st, prefix = "req/") {
 // ---- задачи финотдела ----
 const TASK_ST = { new: "Новая", work: "В работе", check: "На проверке", done: "Готово" };
 const REPEATS = { none: "Без повтора", monthly: "Каждый месяц", quarterly: "Каждый квартал", yearly: "Каждый год" };
-const isChief = (u) => !!(u.admin || (u.accountant && u.approver));
-const seesTasks = (u) => !!(u.admin || u.accountant);
+const isChief = (u) => !!(u.admin || (u.accountant && u.approver && !coAccess(u)));
+const seesTasks = (u) => !!(u.admin || (u.accountant && !coAccess(u)));
 const canSeeTask = (u, t) => isChief(u) || t.assignee === u.login || t.author === u.login;
 function readTask(b) {
   const title = clean(b.title, 200);
@@ -220,7 +221,7 @@ async function getRates(st) {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Руководители (согласующие), бухгалтерия и администратор видят всех клиентов; ответственный — только своих.
 const seesAllAR = (u) => u.admin || u.accountant || u.director;
-const canSeeAR = (u, r) => seesAllAR(u) || r.owner === u.login;
+const canSeeAR = (u, r) => coOk(u, r.company) && (seesAllAR(u) || r.owner === u.login);
 const intIn = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 function readAR(b) {
   const client = clean(b.client, 200), invNo = clean(b.invNo, 60), service = clean(b.service, 500), note = clean(b.note, 1000);
@@ -253,7 +254,11 @@ const arSummary = (r, today) => {
   };
 };
 
-const canSee = (u, r) => u.admin || u.accountant || u.director || r.author === u.login || (r.approvers || []).some((a) => a.login === u.login);
+// Доступ к компаниям: пустой список — все компании; администратор видит всё.
+const coAccess = (u) => (u.admin || !Array.isArray(u.companies) || !u.companies.length ? null : u.companies);
+const coOk = (u, id) => { const a = coAccess(u); return !a || a.includes(id || DEFAULT_CO.id); };
+const coShare = (a, b) => { const x = coAccess(a), y = coAccess(b); return !x || !y || x.some((c) => y.includes(c)); };
+const canSee = (u, r) => coOk(u, r.company) && (u.admin || u.accountant || u.director || r.author === u.login || (r.approvers || []).some((a) => a.login === u.login));
 const summary = (r) => ({
   id: r.id, no: r.no, client: r.client, agent: r.agent, amount: r.amount, currency: r.currency,
   urgency: r.urgency, dueDate: r.dueDate, status: r.status, author: r.author, authorName: r.authorName,
@@ -300,10 +305,17 @@ async function getCompanies(st) {
   const l = await st.get("meta/companies", { type: "json" });
   return Array.isArray(l) && l.length ? l : [DEFAULT_CO];
 }
-async function readCompany(st, b, cur) {
-  const cos = await getCompanies(st);
+async function readCompany(st, b, cur, me) {
+  const cos = (await getCompanies(st)).filter((c) => !me || coOk(me, c.id));
+  if (!cos.length) bad("У вас нет доступа ни к одной компании. Обратитесь к администратору.");
   if (cos.some((c) => c.id === b.company)) return b.company;
   return cur || cos[0].id;
+}
+// список компаний, доступных сотруднику (для админки — проверка присланных id)
+async function readAccess(st, list) {
+  if (!Array.isArray(list)) return undefined;
+  const ids = new Set((await getCompanies(st)).map((c) => c.id));
+  return [...new Set(list.map(String))].filter((id) => ids.has(id));
 }
 const cashKey = (id) => (id === DEFAULT_CO.id ? "meta/cash" : "meta/cash/" + id);
 // Статья расходов (управленческий учёт): поставщики, ФОТ, налоги, маркетинг, прочие адм. расходы
@@ -346,7 +358,7 @@ function readFields(b, kind) {
   const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.dueDate || "")) ? b.dueDate : "";
   return { client, agent, amount, currency, urgency, dueDate, purpose, cost: readCost(b, memo, extra.expType), ...extra };
 }
-async function readApprovers(st, me, logins, allowSelf = false) {
+async function readApprovers(st, me, logins, allowSelf = false, company) {
   if (!Array.isArray(logins) || !logins.length) bad("Выберите, кто согласует.");
   const uniq = [...new Set(logins.map(norm))].slice(0, 20);
   const out = [];
@@ -354,6 +366,7 @@ async function readApprovers(st, me, logins, allowSelf = false) {
     if (l === me.login && !allowSelf) bad("Себя согласующим выбрать нельзя.");
     const u = LOGIN_RE.test(l) ? await st.get("users/" + l, { type: "json" }) : null;
     if (!u || u.blocked || !u.approver) bad("Сотрудник «" + l + "» не может согласовывать.");
+    if (company && !coOk(u, company)) bad("У «" + u.name + "» нет доступа к этой компании — выберите другого согласующего.");
     out.push({ login: u.login, name: u.name, position: u.position || "", status: "pending", at: null, comment: "" });
   }
   return out;
@@ -433,7 +446,7 @@ export default async (req) => {
 
     if (path === "me" && m === "GET") return json({ user: publicUser(me) });
     if (path === "rates" && m === "GET") return json(await getRates(st));
-    if (path === "companies" && m === "GET") return json({ companies: await getCompanies(st) });
+    if (path === "companies" && m === "GET") return json({ companies: (await getCompanies(st)).filter((c) => coOk(me, c.id)) });
     if (path === "admin/companies" && m === "POST") {
       if (!me.admin) return fail(403, "forbidden", "Только администратор.");
       const old = await getCompanies(st), out = [];
@@ -460,8 +473,8 @@ export default async (req) => {
 
     // Список тех, кого можно поставить на согласование
     if (path === "approvers" && m === "GET") {
-      const list = (await allUsers(st)).filter((u) => u.approver && !u.blocked && u.login !== me.login)
-        .map((u) => ({ login: u.login, name: u.name, position: u.position || "" }))
+      const list = (await allUsers(st)).filter((u) => u.approver && !u.blocked && u.login !== me.login && coShare(me, u))
+        .map((u) => ({ login: u.login, name: u.name, position: u.position || "", companies: coAccess(u) || [] }))
         .sort((a, b) => a.name.localeCompare(b.name, "ru"));
       return json({ approvers: list });
     }
@@ -491,12 +504,12 @@ export default async (req) => {
     if (path === "req" && m === "POST") {
       const kind = body.kind === "memo" ? "memo" : "invoice";
       const f = readFields(body, kind);
-      f.company = await readCompany(st, body);
+      f.company = await readCompany(st, body, undefined, me);
       // paper: счёт уже согласован на бумаге (визы на скане) — вносит бухгалтерия или администратор,
       // согласующие сразу отмечаются «согласовано», заявка уходит в оплату.
       const paper = body.paper === true;
       if (paper && !me.accountant && !me.admin) return fail(403, "forbidden", "Бумажное согласование вносит бухгалтерия или администратор.");
-      const approvers = await readApprovers(st, me, body.approvers, paper);
+      const approvers = await readApprovers(st, me, body.approvers, paper, f.company);
       const files = kind === "memo" && !(Array.isArray(body.files) && body.files.length) ? [] : await takeFiles(st, me, body.files);
       if (paper && !files.length) bad("Прикрепите скан с визами.");
       const now = Date.now();
@@ -584,7 +597,7 @@ export default async (req) => {
       // Перенести заявку в другую компанию — бухгалтерия, без повторного согласования
       if (m === "POST" && action === "company") {
         if (!me.accountant && !me.admin) return fail(403, "forbidden", "Компанию меняет бухгалтерия.");
-        const cos = await getCompanies(st), co = cos.find((c) => c.id === body.company);
+        const cos = await getCompanies(st), co = cos.find((c) => c.id === body.company && coOk(me, c.id));
         if (!co) bad("Выберите компанию.");
         const r = await mutate(st, key, (r) => {
           if ((r.company || cos[0].id) === co.id) return false;
@@ -636,8 +649,8 @@ export default async (req) => {
         const cur = await st.get(key, { type: "json" });
         if (!cur) return fail(404, "not_found", "Заявка не найдена.");
         const f = readFields(body, cur.kind);
-        f.company = await readCompany(st, body, cur.company);
-        const approvers = await readApprovers(st, me, body.approvers);
+        f.company = await readCompany(st, body, cur.company, me);
+        const approvers = await readApprovers(st, me, body.approvers, false, f.company);
         const keep = Array.isArray(body.keepFiles) ? body.keepFiles : [];
         const add = Array.isArray(body.files) ? body.files : [];
         const fresh = add.length ? await takeFiles(st, me, add) : [];
@@ -696,15 +709,15 @@ export default async (req) => {
     // ---------- дебиторка ----------
     if (path === "people" && m === "GET") {
       if (!seesAllAR(me)) return fail(403, "forbidden", "Нет доступа.");
-      const list = (await allUsers(st)).filter((u) => !u.blocked).map((u) => ({ login: u.login, name: u.name, position: u.position || "" }))
+      const list = (await allUsers(st)).filter((u) => !u.blocked && coShare(me, u)).map((u) => ({ login: u.login, name: u.name, position: u.position || "" }))
         .sort((a, b) => a.name.localeCompare(b.name, "ru"));
       return json({ people: list });
     }
     if (path === "cash" && m === "GET") {
       if (!seesAllAR(me)) return fail(403, "forbidden", "Нет доступа.");
-      const cos = await getCompanies(st), byCo = {};
+      const cos = (await getCompanies(st)).filter((c) => coOk(me, c.id)), byCo = {};
       for (const c of cos) byCo[c.id] = (await st.get(cashKey(c.id), { type: "json" })) || null;
-      return json({ cash: byCo[cos[0].id], byCo });
+      return json({ cash: cos.length ? byCo[cos[0].id] : null, byCo });
     }
     if (path === "cash" && m === "POST") {
       if (!me.accountant && !me.admin) return fail(403, "forbidden", "Остаток указывает бухгалтерия.");
@@ -714,7 +727,7 @@ export default async (req) => {
         if (v !== "") { const n = Math.round(Number(v) * 100) / 100; if (!Number.isFinite(n)) bad("Неверная сумма."); bal[c] = n; }
       }
       const cash = { bal, at: Date.now(), by: me.login, name: me.name };
-      const co = await readCompany(st, body);
+      const co = await readCompany(st, body, undefined, me);
       await st.setJSON(cashKey(co), cash);
       return json({ cash });
     }
@@ -726,7 +739,7 @@ export default async (req) => {
     }
     if (path === "ar" && m === "POST") {
       const f = readAR(body);
-      f.company = await readCompany(st, body);
+      f.company = await readCompany(st, body, undefined, me);
       let owner = me;
       if (body.owner && norm(body.owner) !== me.login) {
         if (!me.admin && !me.accountant) bad("Ответственного может выбрать только бухгалтерия или администратор.");
@@ -768,7 +781,7 @@ export default async (req) => {
       await load();
       if (action === "company") {
         if (!me.accountant && !me.admin) return fail(403, "forbidden", "Компанию меняет бухгалтерия.");
-        const cos = await getCompanies(st), co = cos.find((c) => c.id === body.company);
+        const cos = await getCompanies(st), co = cos.find((c) => c.id === body.company && coOk(me, c.id));
         if (!co) bad("Выберите компанию.");
         const r = await mutate(st, key, (r) => {
           if ((r.company || cos[0].id) === co.id) return false;
@@ -781,7 +794,7 @@ export default async (req) => {
       let r;
       if (action === "update") {
         const f = readAR(body);
-        f.company = await readCompany(st, body, (await st.get(key, { type: "json" }))?.company);
+        f.company = await readCompany(st, body, (await st.get(key, { type: "json" }))?.company, me);
         r = await mutate(st, key, (r) => {
           if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Изменить может ответственный или бухгалтерия.");
           Object.assign(r, f);
@@ -964,6 +977,7 @@ export default async (req) => {
         const u = {
           login, name, position: clean(body.position, 120), ...hashPw(body.password),
           admin: !!body.admin, approver: !!body.approver, accountant: !!body.accountant, director: !!body.director, v: 0, created: Date.now(),
+          companies: (await readAccess(st, body.companies)) || [],
         };
         const w = await st.setJSON("users/" + login, u, { onlyIfNew: true });
         if (w?.modified === false) return fail(409, "taken", "Такой логин уже занят.");
@@ -987,6 +1001,8 @@ export default async (req) => {
         if (body.name !== undefined) { const n = clean(body.name, 120); if (!n) bad("Напишите ФИО."); u.name = n; }
         if (body.position !== undefined) u.position = clean(body.position, 120);
         for (const k of ["approver", "accountant", "director", "admin", "blocked"]) if (body[k] !== undefined) u[k] = !!body[k];
+        const acc = await readAccess(st, body.companies);
+        if (acc) { u.companies = acc; }
         if (login === me.login && (!u.admin || u.blocked)) bad("Нельзя снять права администратора или закрыть доступ самому себе.");
         if (body.password) { validPw(body.password); Object.assign(u, hashPw(body.password)); u.fails = 0; u.lockUntil = 0; }
         if (body.password || u.blocked) u.v = (u.v || 0) + 1;

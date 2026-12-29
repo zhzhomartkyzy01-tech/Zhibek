@@ -175,6 +175,7 @@ table.t{width:100%;border-collapse:collapse}
 select.i.urgsel{width:auto;flex:none;height:auto;min-height:0;padding:4px 30px 4px 12px;border-radius:999px;font-size:13px;font-weight:700}select.i.urgsel.su-urgent{background-color:#fff1dc;color:#9a5b00;border-color:#f3c27a}select.i.urgsel.su-asap{background-color:#fde4e1;color:#b42318;border-color:#f2a49b}
 .cosw{background:#1b3a2f;color:#fff;border:1px solid #2c5244;border-radius:999px;padding:7px 30px 7px 14px;font:inherit;font-size:14px;font-weight:700;max-width:260px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#ffd200 50%),linear-gradient(135deg,#ffd200 50%,transparent 50%);background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer}
 .cosw option{color:#13201b;background:#fff}
+.coplate{font-weight:800;font-size:13px;color:#13201b;padding:0 10px;display:inline-flex;align-items:center;white-space:nowrap}
 .cotag{display:inline-block;font-size:11px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .cohead{display:inline-block;font-size:13px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:4px}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover{color:var(--ink,#13201b)}
@@ -366,7 +367,7 @@ const isMemo = (r) => r.kind === "memo";
 let companies = [{ id: "zhebe", name: "ТОО «Zhebe Logistics»" }];
 let curCo = localStorage.getItem("appr_co") || "";
 const multiCo = () => companies.length > 1;
-const canSwitchCo = () => me && (me.admin || me.accountant || me.director);
+const canSwitchCo = () => me && (me.admin || me.accountant || me.director) && companies.length > 1;
 const coOf = (r) => r.company || companies[0].id;
 const coName = (id) => (companies.find((c) => c.id === id) || {}).name || "";
 const coShort = (id) => coName(id).replace(/^(ТОО|ИП|АО)\s*/, "").replace(/[«»"]/g, "");
@@ -586,7 +587,7 @@ function renderShell() {
     ["mine", "Мои заявки", c.fix],
     ["ar", "Дебиторка", c.arOver],
     (me.admin || me.accountant || me.director) ? ["fin", "Финансы", 0] : null,
-    (me.admin || me.accountant) ? ["tasks", "Задачи", c.tasks] : null,
+    (me.admin || (me.accountant && !me.companies?.length)) ? ["tasks", "Задачи", c.tasks] : null,
     isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
     (me.admin || me.accountant) ? ["all", "Все заявки", 0] : me.director ? ["all", "Кредиторка", 0] : null,
     (isBuh || me.director) ? ["report", "Сводка", 0] : null,
@@ -595,11 +596,11 @@ function renderShell() {
     me.admin ? ["users", "Сотрудники", 0] : null,
   ].filter(Boolean);
   const route = (location.hash.slice(2).split("/")[0]) || "";
-  document.title = (c.inbox + (isBuh ? c.pay : 0) ? `(${c.inbox + (isBuh ? c.pay : 0)}) ` : "") + T("Согласование счетов · Zhebe");
+  document.title = (c.inbox + (isBuh ? c.pay : 0) ? `(${c.inbox + (isBuh ? c.pay : 0)}) ` : "") + (companies.some((x) => x.id === "zhebe") ? T("Согласование счетов · Zhebe") : T("Согласование счетов") + " · " + coShort(companies[0].id));
   const roles = [me.admin && "администратор", me.approver && "согласующий", me.accountant && "бухгалтерия", me.director && "руководство"].filter(Boolean).map(T).join(", ") || T("сотрудник");
   return `
   <header class="top no-print"><div class="top-in">
-    <a class="brand" href="#/"><span class="plate"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span><b>Согласование счетов</b></a>
+    <a class="brand" href="#/">${companies.some((c) => c.id === "zhebe") ? `<span class="plate"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span>` : `<span class="plate coplate">${esc(coShort(companies[0].id))}</span>`}<b>Согласование счетов</b></a>
     <span class="spacer"></span>
     ${multiCo() && canSwitchCo() ? `<select class="cosw" id="cosel" title="Компания">${[["", "Все компании"], ...companies.map((c) => [c.id, c.name])].map(([k, t]) => `<option value="${esc(k)}" ${curCo === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
     ${langSwitch("dark")}
@@ -881,7 +882,7 @@ async function viewForm(view, editId, kindArg) {
         <p class="small muted">Отметьте всех, чьё согласование нужно. Они увидят счёт у себя и поставят отметку. Порядок не важен.</p>
         <div class="chips" id="chips"></div>
         ${apprs.length ? `<div class="picker"><input class="i search" id="ps" placeholder="Найти по фамилии или должности"><div class="list" id="plist">
-          ${apprs.map((a) => `<label data-s="${esc((a.name + " " + a.position).toLowerCase())}"><input type="checkbox" value="${esc(a.login)}" ${chosen.has(a.login) ? "checked" : ""}><span><b>${esc(a.name)}</b>${a.position ? `<div class="small muted">${esc(a.position)}</div>` : ""}</span></label>`).join("")}
+          ${apprs.map((a) => `<label data-s="${esc((a.name + " " + a.position).toLowerCase())}" data-co="${esc((a.companies || []).join(" "))}"><input type="checkbox" value="${esc(a.login)}" ${chosen.has(a.login) ? "checked" : ""}><span><b>${esc(a.name)}</b>${a.position ? `<div class="small muted">${esc(a.position)}</div>` : ""}</span></label>`).join("")}
         </div></div>` : `<div class="err">Пока никого нельзя выбрать согласующим. Попросите администратора отметить сотрудников как «Согласующий».</div>`}
       </div>
       ${r ? `<div class="card pad stack"><label class="f">Что исправили (увидят согласующие)<textarea class="i" name="note" placeholder="Например: исправил сумму, приложил новый счёт"></textarea></label></div>` : ""}
@@ -938,7 +939,18 @@ async function viewForm(view, editId, kindArg) {
   };
   if ($("#plist")) {
     $("#plist").onchange = drawChips;
-    $("#ps").oninput = (e) => { const q = e.target.value.toLowerCase(); $$("#plist label").forEach((l) => (l.hidden = !l.dataset.s.includes(q))); };
+    const pfilter = () => {
+      const q = $("#ps").value.toLowerCase(), co = view.querySelector('select[name="company"]')?.value;
+      $$("#plist label").forEach((l) => {
+        const okCo = !co || !l.dataset.co || l.dataset.co.split(" ").includes(co);
+        if (!okCo) l.querySelector("input").checked = false;
+        l.hidden = !okCo || !l.dataset.s.includes(q);
+      });
+      drawChips();
+    };
+    $("#ps").oninput = pfilter;
+    const csel = view.querySelector('select[name="company"]');
+    if (csel) { csel.addEventListener("change", pfilter); pfilter(); }
     drawChips();
   }
 
@@ -1573,6 +1585,7 @@ function bulkForm(existing) {
   const m = modal(`<h2>Добавить списком из Excel</h2>
     <p class="small muted">В Excel выделите строки с сотрудниками (столбцы <b>Логин, Пароль, ФИО, Должность, Роль</b>, без заголовка), скопируйте (Ctrl+C) и вставьте сюда (Ctrl+V). Пустые строки и строки без ФИО пропускаются.</p>
     <textarea class="i mono" id="bt" style="min-height:160px;font-size:13px" placeholder="a.ivanov&#9;k7m3p9qx&#9;Иванов Иван&#9;Менеджер&#9;Сотрудник"></textarea>
+    ${multiCo() ? `<label class="f">Доступ к компании<select class="i" id="bco"><option value="">Все компании</option>${companies.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select></label>` : ""}
     <div id="bprev"></div>
     <div class="err" hidden></div>
     <div class="row" style="justify-content:flex-end"><button class="btn" id="bcx">Отмена</button><button class="btn primary" id="bok" disabled>Создать</button></div>`);
@@ -1598,7 +1611,7 @@ function bulkForm(existing) {
   $("#bok").onclick = (e) => busy(e.currentTarget, async () => {
     let n = 0; const fails = [];
     for (const r of rows.filter((x) => !x.err)) {
-      try { await api("POST", "admin/users", { login: r.login, password: r.password, name: r.name, position: r.position, approver: r.approver, accountant: r.accountant, admin: r.admin }); n++; }
+      try { await api("POST", "admin/users", { login: r.login, password: r.password, name: r.name, position: r.position, approver: r.approver, accountant: r.accountant, admin: r.admin, companies: $("#bco")?.value ? [$("#bco").value] : [] }); n++; }
       catch (x) { fails.push(r.login + ": " + x.message); }
     }
     cache.approvers = null;
@@ -1609,7 +1622,7 @@ function bulkForm(existing) {
 
 const genPw = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let s = ""; const r = crypto.getRandomValues(new Uint32Array(8)); for (const x of r) s += a[x % a.length]; return s; };
 function rolesHtml(u) {
-  return `<span class="roles">${u.admin ? '<span class="role a">Админ</span>' : ""}${u.approver ? '<span class="role p">Согласующий</span>' : ""}${u.accountant ? '<span class="role b">Бухгалтерия</span>' : ""}${!u.admin && !u.approver && !u.accountant ? '<span class="role">Менеджер / логист</span>' : ""}${u.blocked ? '<span class="role x">Доступ закрыт</span>' : ""}</span>`;
+  return `<span class="roles">${u.admin ? '<span class="role a">Админ</span>' : ""}${u.approver ? '<span class="role p">Согласующий</span>' : ""}${u.accountant ? '<span class="role b">Бухгалтерия</span>' : ""}${!u.admin && !u.approver && !u.accountant ? '<span class="role">Менеджер / логист</span>' : ""}${u.blocked ? '<span class="role x">Доступ закрыт</span>' : ""}${u.companies?.length && multiCo() ? u.companies.map((id) => `<span class="cotag">${esc(coShort(id))}</span>`).join("") : ""}</span>`;
 }
 async function viewUsers(view) {
   const { users } = await api("GET", "admin/users");
@@ -1639,6 +1652,8 @@ function userForm(u) {
       <label class="check"><input type="checkbox" id="rac" ${u?.accountant ? "checked" : ""}><span><b>Бухгалтерия</b><div class="small muted">Видит все счета, отмечает оплату и прикрепляет платёжку</div></span></label>
       <label class="check"><input type="checkbox" id="rdi" ${u?.director ? "checked" : ""}><span><b>Руководство</b><div class="small muted">Видит все счета (кредиторку), дебиторку, сводку и финансы. Только просмотр</div></span></label>
       <label class="check"><input type="checkbox" id="rad" ${u?.admin ? "checked" : ""}><span><b>Администратор</b><div class="small muted">Выдаёт логины и пароли, видит всё</div></span></label>
+      ${multiCo() ? `<div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><b>Доступ к компаниям</b><div class="small muted">Сотрудник видит заявки, дебиторку и согласующих только отмеченных компаний. Отмечены все — видит все.</div>
+        ${companies.map((c) => `<label class="check"><input type="checkbox" class="uco" value="${esc(c.id)}" ${!u?.companies?.length || u.companies.includes(c.id) ? "checked" : ""}><span>${esc(c.name)}</span></label>`).join("")}</div>` : ""}
       ${isNew ? "" : `<label class="check"><input type="checkbox" id="rbl" ${u?.blocked ? "checked" : ""}><span><b style="color:var(--red)">Закрыть доступ</b><div class="small muted">Сотрудник не сможет войти (например, уволился). История сохранится.</div></span></label>`}
     </div>
     <div class="err" hidden></div>
@@ -1654,6 +1669,11 @@ function userForm(u) {
   $("#ucx").onclick = m.close;
   $("#uok").onclick = (e) => busy(e.currentTarget, async () => {
     const body = { name: $("#un").value, position: $("#upos").value, approver: $("#rap").checked, accountant: $("#rac").checked, director: $("#rdi").checked, admin: $("#rad").checked };
+    if (multiCo()) {
+      const sel = $$(".uco", m.root).filter((x) => x.checked).map((x) => x.value);
+      if (!sel.length) return showErr($(".err", m.root), new Error("Отметьте хотя бы одну компанию."));
+      body.companies = sel.length === companies.length ? [] : sel;
+    }
     const pw = $("#upw").value.trim();
     try {
       if (isNew) {
