@@ -376,6 +376,19 @@ function applyCo() {
   if (cache.reqAll) cache.requests = cache.reqAll.filter(inCo);
   if (cache.arAll) cache.ar = { ...cache.arAll, items: cache.arAll.items.filter(inCo) };
 }
+// в карточке: бухгалтерия переносит в другую компанию
+const coCell = (r) => (me.accountant || me.admin) ? `<select class="i" id="cosel2" style="padding:4px 8px;height:auto;width:auto">${companies.map((c) => `<option value="${esc(c.id)}" ${c.id === coOf(r) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : `<b>${esc(coName(coOf(r)))}</b>`;
+function bindCoCell(path, id) {
+  if (!$("#cosel2")) return;
+  $("#cosel2").onchange = async (e) => {
+    const v = e.target.value;
+    try {
+      await api("POST", path, { company: v });
+      [cache.reqAll, cache.arAll?.items].forEach((l) => { const x = (l || []).find((y) => y.id === id); if (x) x.company = v; });
+      applyCo(); toast("Перенесено в " + coName(v));
+    } catch (x) { toast(x.message); }
+  };
+}
 const coSelect = (sel, name = "company") => multiCo() ? `<label class="f">Компания<select class="i" name="${name}">${companies.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : "";
 // остаток на счетах: по выбранной компании или сумма по всем
 function cashOf(resp) {
@@ -979,8 +992,8 @@ async function viewForm(view, editId, kindArg) {
 }
 
 // ---------- detail ----------
-const H_ICON = { urgency: "⚡", cost: "🏷", archived: "📦", created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
-const H_TEXT = { urgency: "", cost: "", created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку", archived: "" };
+const H_ICON = { company: "🏢", urgency: "⚡", cost: "🏷", archived: "📦", created: "📤", approved: "✅", rejected: "⛔", all_approved: "🎉", paid: "💳", comment: "💬", resubmitted: "🔁", cancelled: "🚫" };
+const H_TEXT = { company: "", urgency: "", cost: "", created: "создал(а) заявку", approved: "согласовал(а)", rejected: "отклонил(а)", all_approved: "", paid: "отметил(а) оплату", comment: "", resubmitted: "исправил(а) и отправил(а) заново", cancelled: "отозвал(а) заявку", archived: "" };
 let docUrl = null;
 let pdfjs = null;
 // Показываем PDF своими силами (pdf.js): так скан со штампами виден и на Android, и на iPhone.
@@ -1046,14 +1059,14 @@ async function viewDetail(view, id, seq) {
         <div><div class="amount-big mono">${money(r.amount, r.currency)}</div>${kzt(r.amount, r.currency, "kzt big")}${rateNote(r.currency)}<div class="row" style="margin-top:6px">${(me.accountant || me.admin) && !["paid", "cancelled"].includes(r.status) ? `<select class="i urgsel su-${esc(r.urgency)}" id="urgsel" title="Срочность (меняет бухгалтерия)">${Object.entries(URG).map(([k, v]) => `<option value="${k}" ${r.urgency === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
         <dl class="kv">
           ${memo ? `<dt>Документ</dt><dd>${kindTag(r)}Служебная записка</dd>
-          ${multiCo() ? `<dt>Компания</dt><dd><b>${esc(coName(coOf(r)))}</b></dd>` : ""}<dt>Статья расходов</dt><dd>${costCell(r)}</dd>
+          ${multiCo() ? `<dt>Компания</dt><dd>${coCell(r)}</dd>` : ""}<dt>Статья расходов</dt><dd>${costCell(r)}</dd>
           <dt>Вид расхода</dt><dd>${EXP_ICON[r.expType] || ""} ${esc(EXP_TYPES[r.expType] || "")}</dd>
           <dt>Статья</dt><dd>${esc(r.category)}</dd>
           ${r.expType === "transport" ? `<dt>Перевозка</dt><dd>${esc(r.ref)}</dd><dt>Перевыставить</dt><dd>${r.rebill ? "<b>Да</b>, клиенту" : "Нет"}</dd>` : ""}
           <dt>За что платим</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Получатель</dt><dd><b>${esc(r.agent)}</b></dd>
           <dt>Обоснование</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>`
-          : `${multiCo() ? `<dt>Компания</dt><dd><b>${esc(coName(coOf(r)))}</b></dd>` : ""}<dt>Статья расходов</dt><dd>${costCell(r)}</dd><dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
+          : `${multiCo() ? `<dt>Компания</dt><dd>${coCell(r)}</dd>` : ""}<dt>Статья расходов</dt><dd>${costCell(r)}</dd><dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Агент</dt><dd><b>${esc(r.agent)}</b></dd>
           ${r.purpose ? `<dt>Назначение</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>` : ""}`}
           <dt>Инициатор</dt><dd>${esc(r.authorName)}${r.authorPosition ? `<div class="small muted">${esc(r.authorPosition)}</div>` : ""}</dd>
@@ -1128,6 +1141,7 @@ async function viewDetail(view, id, seq) {
   }).catch((e) => { const f = $("#pdf"); if (f) f.innerHTML = `<div class="pv-msg">${esc(e.message)}</div>`; });
   $("#open").onclick = () => docUrl ? window.open(docUrl, "_blank") : openBlob("req/" + r.id + "/doc");
   $("#dl").onclick = (e) => busy(e.currentTarget, () => download("req/" + r.id + "/doc", fname).catch((x) => toast(x.message)));
+  bindCoCell("req/" + r.id + "/company", r.id);
   if ($("#urgsel")) $("#urgsel").onchange = async (e) => {
     const v = e.target.value;
     try { await api("POST", "req/" + r.id + "/urgency", { urgency: v }); const c = (cache.requests || []).find((x) => x.id === r.id); if (c) c.urgency = v; e.target.className = "i urgsel su-" + v; toast("Срочность: " + T(URG[v])); } catch (x) { toast(x.message); e.target.value = r.urgency; }
@@ -2259,7 +2273,7 @@ async function viewARForm(view, id) {
   };
 }
 
-const AR_H = { ar_created: ["🧾", "добавил(а) счёт"], ar_edited: ["✎", "изменил(а) счёт"], ar_avr: ["📄", "указал(а) АВР"], ar_paid: ["💰", "отметил(а) поступление"], ar_unpaid: ["↩", "удалил(а) поступление"], ar_cancelled: ["🚫", "отменил(а) счёт"], ar_restored: ["↺", "вернул(а) счёт"], comment: ["💬", ""] };
+const AR_H = { company: ["🏢", ""], ar_created: ["🧾", "добавил(а) счёт"], ar_edited: ["✎", "изменил(а) счёт"], ar_avr: ["📄", "указал(а) АВР"], ar_paid: ["💰", "отметил(а) поступление"], ar_unpaid: ["↩", "удалил(а) поступление"], ar_cancelled: ["🚫", "отменил(а) счёт"], ar_restored: ["↺", "вернул(а) счёт"], comment: ["💬", ""] };
 async function viewARDetail(view, id, seq) {
   const { item: r } = await api("GET", "ar/" + id);
   if (seq !== renderSeq) return;
@@ -2280,6 +2294,7 @@ async function viewARDetail(view, id, seq) {
           <div class="prog" style="margin:8px 0 4px;height:8px"><i style="width:${Math.min(100, (c.paid / r.amount) * 100)}%"></i></div>
           <div class="small">Получено <b>${money(c.paid, r.currency)}</b>${c.left > 0 ? ` · осталось <b>${money(c.left, r.currency)}</b>` : ""}</div></div>
         <dl class="kv">
+          ${multiCo() ? `<dt>Компания</dt><dd>${coCell(r)}</dd>` : ""}
           <dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Счёт в 1С</dt><dd>№ ${esc(r.invNo)} от ${ymd(r.invDate)}</dd>
           ${r.service ? `<dt>За что</dt><dd>${esc(r.service)}</dd>` : ""}
@@ -2350,6 +2365,7 @@ async function viewARDetail(view, id, seq) {
     if (ok === null) return;
     try { await api("POST", "ar/" + r.id + "/unpay", { pid: b.dataset.unp }); reload("Удалено"); } catch (x) { toast(x.message); }
   }));
+  bindCoCell("ar/" + r.id + "/company", r.id);
   $("#acmb").onclick = (e) => busy(e.currentTarget, async () => {
     const text = $("#acm").value.trim(); if (!text) return;
     try { await api("POST", "ar/" + r.id + "/comment", { text }); reload("Комментарий добавлен"); } catch (x) { toast(x.message); }

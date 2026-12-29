@@ -581,6 +581,19 @@ export default async (req) => {
         return json({ request: r });
       }
 
+      // Перенести заявку в другую компанию — бухгалтерия, без повторного согласования
+      if (m === "POST" && action === "company") {
+        if (!me.accountant && !me.admin) return fail(403, "forbidden", "Компанию меняет бухгалтерия.");
+        const cos = await getCompanies(st), co = cos.find((c) => c.id === body.company);
+        if (!co) bad("Выберите компанию.");
+        const r = await mutate(st, key, (r) => {
+          if ((r.company || cos[0].id) === co.id) return false;
+          r.company = co.id;
+          log(r, me, "company", "Компания: " + co.name);
+        });
+        return json({ request: r });
+      }
+
       if (m === "POST" && action === "cost") {
         if (!me.accountant && !me.admin) return fail(403, "forbidden", "Статью расходов меняет бухгалтерия.");
         if (!COSTS.includes(body.cost)) bad("Выберите статью расходов.");
@@ -753,6 +766,17 @@ export default async (req) => {
       }
       if (m !== "POST") return fail(404, "not_found", "Нет такого адреса.");
       await load();
+      if (action === "company") {
+        if (!me.accountant && !me.admin) return fail(403, "forbidden", "Компанию меняет бухгалтерия.");
+        const cos = await getCompanies(st), co = cos.find((c) => c.id === body.company);
+        if (!co) bad("Выберите компанию.");
+        const r = await mutate(st, key, (r) => {
+          if ((r.company || cos[0].id) === co.id) return false;
+          r.company = co.id;
+          log(r, me, "company", "Компания: " + co.name);
+        });
+        return json({ item: r });
+      }
       const add = Array.isArray(body.files) && body.files.length ? await takeFiles(st, me, body.files) : [];
       let r;
       if (action === "update") {
