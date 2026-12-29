@@ -177,6 +177,18 @@ select.i.urgsel{width:auto;flex:none;height:auto;min-height:0;padding:4px 30px 4
 .cosw option{color:#13201b;background:#fff}
 .coplate{font-weight:800;font-size:13px;color:#13201b;padding:0 10px;display:inline-flex;align-items:center;white-space:nowrap}
 .auth .logo.neutral{padding:0;background:none}.auth .logo.neutral img{height:56px;width:56px}
+.gref{display:inline-flex;align-items:center;gap:6px;background:transparent;color:#fff;border:1px solid #2c5244;border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.gref:hover{background:#1b3a2f}.gref .ic{font-size:16px;line-height:1;display:inline-block}.gref.on .ic{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:760px){.gref .tx{display:none}.gref{padding:7px 10px}}
+.docb{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:1px}
+.docb.ok{color:#1f6f4a;background:#e2f3ea}.docb.no{color:#8a6d00;background:#fff4c7}
+.rlist{display:flex;flex-direction:column;gap:6px}
+.rlist label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.rlist label:has(input:checked){border-color:#13201b;background:#f6f8f7;box-shadow:inset 0 0 0 1px #13201b}
+.rlist input{margin-top:3px}
+.dupw{border-radius:10px;padding:9px 12px;font-size:13px;background:#fff4c7;color:#5c4a00}
+.dupw.bad{background:#fde7e5;color:#9b1c13}
 .cotag{display:inline-block;font-size:11px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .cohead{display:inline-block;font-size:13px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:4px}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover{color:var(--ink,#13201b)}
@@ -603,6 +615,7 @@ function renderShell() {
     <a class="brand" href="#/">${companies.some((c) => c.id === "zhebe") ? `<span class="plate"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span>` : `<span class="plate coplate">${esc(coShort(companies[0].id))}</span>`}<b>Согласование счетов</b></a>
     <span class="spacer"></span>
     ${multiCo() && canSwitchCo() ? `<select class="cosw" id="cosel" title="Компания">${[["", "Все компании"], ...companies.map((c) => [c.id, c.name])].map(([k, t]) => `<option value="${esc(k)}" ${curCo === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
+    <button class="gref" id="gref" title="Обновить все данные"><span class="ic">⟳</span><span class="tx">Обновить</span></button>
     ${langSwitch("dark")}
     <a class="btn primary sm" href="#/new">＋ Новая заявка</a>
     <div class="who">
@@ -625,6 +638,13 @@ function bindShell() {
   $("#m-out").onclick = () => logout();
   if ($("#cosel")) $("#cosel").onchange = (e) => { curCo = e.target.value; localStorage.setItem("appr_co", curCo); applyCo(); cache.cash = cashOf(cache.cashResp); router(); };
   $("#m-pw").onclick = () => { menu.hidden = true; changePassword(); };
+  $("#gref").onclick = async (e) => {
+    const b = e.currentTarget; if (b.classList.contains("on")) return;
+    b.classList.add("on");
+    Object.assign(cache, { requests: null, reqAll: null, ar: null, arAll: null, tasks: null, approvers: null, cashResp: undefined, cash: undefined });
+    try { const d = await api("GET", "companies"); if (d.companies?.length) companies = d.companies; } catch {}
+    try { await router(); toast("Данные обновлены"); } finally { b.classList.remove("on"); }
+  };
 }
 
 async function loadRequests(force) {
@@ -682,6 +702,7 @@ async function router() {
     if (route === "taskedit" && (me.admin || me.accountant)) return viewTaskForm(view, arg);
     if (route === "task" && (me.admin || me.accountant)) return viewTaskDetail(view, arg, seq);
     if (route === "arnew") return viewARForm(view, null);
+    if (route === "arreal") return viewARReal(view, arg);
     if (route === "aredit") return viewARForm(view, arg);
     if (route === "ard") return viewARDetail(view, arg, seq);
     if (route === "ar" || (route === "cash" && (me.admin || me.accountant || me.director))) {
@@ -2074,6 +2095,8 @@ const nSch = (n) => nw(n, "счёт", "счёта", "счетов");
 const AR_STATE = { waiting: ["Ждём оплату", "approved"], partial: ["Частично оплачен", "pending"], overdue: ["Просрочен", "rejected"], avr: ["Ждём АВР", "cancelled"], paid: ["Оплачен", "paid"], cancelled: ["Отменён", "cancelled"] };
 const arPill = (st) => `<span class="pill s-${AR_STATE[st][1]}">${AR_STATE[st][0]}</span>`;
 const arNo = (n) => "Д-" + String(n || 0).padStart(4, "0");
+const invTxt = (r) => (r.invNo ? `счёт № ${esc(r.invNo)} от ${ymd(r.invDate)}` : "без счёта");
+const docBadges = (r) => r.cancelled ? "" : (r.avrDate ? `<span class="docb ok">АВР${r.avrNo ? " № " + esc(r.avrNo) : ""} ✓</span>` : `<span class="docb no">нет АВР</span>`) + (r.esfNo ? `<span class="docb ok">ЭСФ ✓</span>` : r.avrDate ? `<span class="docb no">нет ЭСФ</span>` : "");
 const sumsOf = (pairs) => sums(pairs.map(([currency, amount]) => ({ currency, amount })));
 const todayIso = () => isoDay(new Date());
 const addIso = (iso, n) => isoDay(addDays(new Date(iso + "T00:00:00"), n));
@@ -2127,7 +2150,7 @@ function viewAR(view) {
   view.innerHTML = `
   <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Дебиторка</h1>
     <p class="muted small">${all ? "Счета, выставленные клиентам, и оплаты от них. Вы видите всех клиентов." : "Счета, которые вы выставили своим клиентам, и оплаты от них."}</p></div>
-    <a class="btn primary" href="#/arnew">＋ Счёт клиенту</a></div>
+    <div class="row"><a class="btn" href="#/arreal">＋ Реализация (АВР / ЭСФ)</a><a class="btn primary" href="#/arnew">＋ Счёт клиенту</a></div></div>
   <div class="kpis">
     <div class="kpi"><div class="small muted">Ждём от клиентов</div><div class="kv2">${sumsOf(kWait)}</div><div class="small faint">не оплачено полностью: ${nSch(o.length)}</div></div>
     <div class="kpi hot"><div class="small muted">Просрочено</div><div class="kv2">${sumsOf(kOver)}</div><div class="small faint">срок оплаты прошёл: ${nSch(kOver.length)}</div></div>
@@ -2147,13 +2170,13 @@ function viewAR(view) {
   const draw = () => {
     const q = arListState.q.trim().toLowerCase(), s = arListState.sub;
     let rows = byOwner(items).filter((r) => s === "all" ? true : s === "open" ? !["paid", "cancelled"].includes(r.state) : s === "overdue" ? r.state === "overdue" : s === "avr" ? r.waitAvr && !["paid", "cancelled"].includes(r.state) : r.state === "paid");
-    if (q) rows = rows.filter((r) => [r.client, r.invNo, arNo(r.no), r.ownerName, String(r.amount), money(r.amount, r.currency)].join(" ").toLowerCase().includes(q));
+    if (q) rows = rows.filter((r) => [r.client, r.invNo, r.avrNo, r.esfNo, arNo(r.no), r.ownerName, String(r.amount), money(r.amount, r.currency)].join(" ").toLowerCase().includes(q));
     if (s === "open" || s === "overdue") rows.sort((a, b) => (b.overdueDays - a.overdueDays) || String(a.nextDue || "9").localeCompare(String(b.nextDue || "9")));
     const due = (r) => r.state === "paid" ? `<span class="small muted">оплачен ${ymd(r.lastPay)}</span>` : r.state === "cancelled" ? "" : r.overdueDays ? `<b style="color:var(--red)">просрочка ${r.overdueDays} дн.</b><div class="small muted">${money(r.overdueSum, r.currency)}</div>` : r.nextDue ? `до ${ymd(r.nextDue)}` : `<span class="small muted">ждём АВР</span>`;
     $("#arbody").innerHTML = rows.length ? `<div class="tbl"><table class="t"><thead><tr><th>№</th><th>Клиент / счёт 1С</th><th style="text-align:right">Сумма</th><th>Оплачено</th><th>Условия</th><th>Срок</th><th>Статус</th>${all ? "<th>Ответственный</th>" : ""}</tr></thead><tbody>
       ${rows.map((r) => `<tr data-ar="${esc(r.id)}">
         <td class="num">${arNo(r.no)}</td>
-        <td><b>${esc(r.client)}</b><div class="small muted">счёт № ${esc(r.invNo)} от ${ymd(r.invDate)}</div></td>
+        <td><b>${esc(r.client)}</b><div class="small muted">${invTxt(r)}${docBadges(r)}</div></td>
         <td class="amt mono">${money(r.amount, r.currency)}</td>
         <td style="min-width:120px"><div class="prog"><i style="width:${Math.min(100, (r.paid / r.amount) * 100)}%"></i></div><div class="small muted nowrap">${r.left > 0 ? "остаток " + money(r.left, r.currency) : "полностью"}</div></td>
         <td class="small">${esc(termsText(r))}</td>
@@ -2162,7 +2185,7 @@ function viewAR(view) {
         ${all ? `<td class="small">${esc(r.ownerName)}</td>` : ""}
       </tr>`).join("")}</tbody></table></div>
       <div class="cards">${rows.map((r) => `<a class="rc" href="#/ard/${esc(r.id)}"><div class="l1"><b>${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}</b></div>
-        <div class="small muted">${arNo(r.no)} · счёт № ${esc(r.invNo)} от ${ymd(r.invDate)}${all ? " · " + esc(r.ownerName) : ""}</div>
+        <div class="small muted">${arNo(r.no)} · ${invTxt(r)}${docBadges(r)}${all ? " · " + esc(r.ownerName) : ""}</div>
         <div class="prog" style="margin:6px 0"><i style="width:${Math.min(100, (r.paid / r.amount) * 100)}%"></i></div>
         <div class="l2">${arPill(r.state)} <span class="small">${due(r)}</span></div></a>`).join("")}</div>`
       : `<div class="empty"><div class="big">📭</div>${q ? "Ничего не найдено." : s === "overdue" ? "Просроченных счетов нет 👍" : 'Счетов пока нет. <a href="#/arnew">Добавить счёт клиенту</a>'}</div>`;
@@ -2173,6 +2196,104 @@ function viewAR(view) {
   $("#aq").oninput = (e) => { arListState.q = e.target.value; draw(); };
   if ($("#aown")) $("#aown").onchange = (e) => { arListState.owner = e.target.value; viewAR(view); };
   $("#arref").onclick = (e) => busy(e.currentTarget, async () => { await loadAR(true); viewAR(view); });
+}
+
+// Реализация: АВР + ЭСФ. Сначала ищем счёт этой перевозки — АВР закрывает его, дубль не создаётся.
+async function viewARReal(view, preId) {
+  const { items } = await loadAR();
+  const canOwner = me.admin || me.accountant;
+  const people = canOwner ? (await api("GET", "people")).people : [];
+  const all = (cache.arAll?.items || items).filter((x) => !x.cancelled);
+  const pre = preId ? all.find((x) => x.id === preId) : null;
+  const clients = [...new Set(all.map((x) => x.client))].sort((a, b) => a.localeCompare(b, "ru"));
+  const nc = (x) => String(x || "").toLowerCase().replace(/тоо|ип|ао|[«»"'\s.,]/g, "");
+  let avrIds = [];
+  view.innerHTML = `
+  <a class="back" href="#/ar">← Дебиторка</a>
+  <div class="head" style="margin-top:8px"><h1>Реализация: АВР и ЭСФ</h1></div>
+  <p class="muted small" style="margin:-6px 0 14px;max-width:760px">Одна перевозка — одна запись в дебиторке: <b>счёт → АВР и ЭСФ → оплата</b>. Если счёт по этой перевозке уже внесён, выберите его — АВР закроет его, и дубля не будет. Если клиенту счёт не выставляли (платит после АВР), выберите «Счёта не было».</p>
+  <form id="rf" class="grid2" style="align-items:start" novalidate>
+    <div class="card pad stack">
+      <h2>1. Клиент и счёт</h2>
+      ${coSelect(pre ? coOf(pre) : curCo || companies[0].id)}
+      <label class="f">Клиент<input class="i" name="client" list="rclist" value="${esc(pre?.client || "")}" placeholder="Начните вводить название" autocomplete="off"><datalist id="rclist">${clients.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
+      <div class="rlist" id="rlist"></div>
+      <div class="stack" id="rnew" hidden style="gap:10px;border-top:1px solid var(--line);padding-top:12px">
+        <label class="f">Сумма по АВР<div class="grid3"><input class="i mono" name="amount" inputmode="decimal" placeholder="0,00"><select class="i" name="currency">${Object.keys(CUR).map((c) => `<option ${c === "KZT" ? "selected" : ""}>${c}</option>`).join("")}</select></div></label>
+        <label class="f">За что (перевозка, маршрут, № контейнера)<input class="i" name="service" placeholder="Например: Шанхай — Алматы, 2×40HC"></label>
+        <div class="small terms-row">Оплата через <input class="i mini" name="postDays" value="30" inputmode="numeric"> дн. после АВР</div>
+        ${canOwner ? `<label class="f">Ответственный<select class="i" name="owner">${people.map((p) => `<option value="${esc(p.login)}" ${me.login === p.login ? "selected" : ""}>${esc(p.name)}${p.position ? " — " + esc(p.position) : ""}</option>`).join("")}</select></label>` : ""}
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card pad stack">
+        <h2>2. АВР и ЭСФ</h2>
+        <div class="grid2"><label class="f">№ АВР<input class="i" name="avrNo" placeholder="Например: 118"></label><label class="f">Дата АВР<input class="i" type="date" name="avrDate" value="${todayIso()}"></label></div>
+        <div class="grid2"><label class="f">№ ЭСФ <span class="faint">(если уже выписана)</span><input class="i" name="esfNo" placeholder="KZ-ESF-…"></label><label class="f">Дата ЭСФ<input class="i" type="date" name="esfDate" value="${todayIso()}"></label></div>
+        <div class="row"><label class="btn sm">📎 Скан АВР<input type="file" id="rfi" accept="application/pdf,image/*" hidden></label><span class="small muted" id="rfn"></span></div>
+        <div id="rdup"></div>
+        <div class="err" id="rerr" hidden></div>
+        <button class="btn primary lg" type="submit" id="rsend">Сохранить реализацию</button>
+      </div>
+    </div>
+  </form>`;
+  const form = $("#rf");
+  const fd = () => Object.fromEntries(new FormData(form));
+  let chosen = pre ? pre.id : "";
+  const drawList = () => {
+    const d = fd(), co = d.company || curCo || companies[0].id;
+    const mine = d.client.trim() ? all.filter((x) => coOf(x) === co && nc(x.client) === nc(d.client)) : [];
+    const open = mine.filter((x) => !x.avrDate).sort((a, b) => b.invDate.localeCompare(a.invDate));
+    const done = mine.filter((x) => x.avrDate).length;
+    if (chosen && chosen !== "new" && !open.some((x) => x.id === chosen)) chosen = "";
+    if (!chosen && open.length === 1) chosen = open[0].id;
+    if (!chosen && d.client.trim() && !open.length) chosen = "new";
+    $("#rlist").innerHTML = !d.client.trim() ? `<div class="small faint">Введите клиента — покажем его счета без АВР.</div>`
+      : `<div class="small muted">${open.length ? "Счета этого клиента без АВР — выберите, к какому относится акт:" : "У клиента нет счетов без АВР."}${done ? ` <span class="faint">(с АВР уже: ${done})</span>` : ""}</div>
+        ${open.map((x) => `<label><input type="radio" name="rto" value="${esc(x.id)}" ${chosen === x.id ? "checked" : ""}><span style="flex:1"><b>${invTxt(x)}</b> · <b class="mono">${money(x.amount, x.currency)}</b><div class="small muted">${arNo(x.no)}${x.service ? " · " + esc(x.service) : ""} · ${esc(x.ownerName)}</div></span></label>`).join("")}
+        <label><input type="radio" name="rto" value="new" ${chosen === "new" ? "checked" : ""}><span><b>Счёта не было</b><div class="small muted">клиент платит после АВР — создать новую запись по АВР</div></span></label>`;
+    $$("input[name=rto]").forEach((x) => (x.onchange = () => { chosen = x.value; $("#rnew").hidden = chosen !== "new"; dup(); }));
+    $("#rnew").hidden = chosen !== "new";
+    dup();
+  };
+  const dup = () => {
+    const d = fd(), co = d.company || curCo || companies[0].id;
+    const a = d.avrNo.trim().toLowerCase();
+    const same = a && all.find((x) => coOf(x) === co && x.id !== chosen && String(x.avrNo || "").trim().toLowerCase() === a);
+    $("#rdup").innerHTML = same ? `<div class="dupw bad">⛔ АВР № ${esc(d.avrNo)} уже отмечен: <a href="#/ard/${esc(same.id)}">${arNo(same.no)} · ${esc(same.client)}</a>.</div>` : "";
+  };
+  form.addEventListener("input", (e) => { if (["client", "company"].includes(e.target.name)) drawList(); else dup(); });
+  form.addEventListener("change", (e) => { if (e.target.name === "company") drawList(); });
+  drawList();
+  $("#rfi").onchange = async (e) => {
+    const raw = e.target.files[0]; if (!raw) return;
+    $("#rfn").textContent = "загружается…";
+    try { const f = await prepareFile(raw); const up = await uploadFile(f); avrIds = [up.id]; $("#rfn").textContent = f.name; } catch (x) { $("#rfn").textContent = x.message; }
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const err = $("#rerr"); err.hidden = true;
+    const d = fd();
+    try {
+      if (!d.client.trim()) throw new Error("Укажите клиента.");
+      if (!chosen) throw new Error("Выберите счёт, к которому относится АВР, или «Счёта не было».");
+      if (!d.avrNo.trim()) throw new Error("Укажите № АВР.");
+      if (chosen === "new" && !(parseFloat(String(d.amount).replace(/\s/g, "").replace(",", ".")) > 0)) throw new Error("Укажите сумму по АВР.");
+    } catch (x) { showErr(err, x); return; }
+    busy($("#rsend"), async () => {
+      try {
+        const docs = { avrNo: d.avrNo, avrDate: d.avrDate, esfNo: d.esfNo, esfDate: d.esfNo.trim() ? d.esfDate : "" };
+        let id = chosen;
+        if (chosen === "new") {
+          const res = await api("POST", "ar", { ...docs, company: d.company, client: d.client, invNo: "", amount: d.amount, currency: d.currency, service: d.service,
+            terms: "post", postDays: d.postDays, postFrom: "avr", owner: d.owner, avrFiles: avrIds });
+          id = res.item.id;
+        } else await api("POST", "ar/" + chosen + "/avr", { ...docs, files: avrIds });
+        cache.ar = cache.arAll = null; toast("Реализация сохранена");
+        location.hash = "#/ard/" + id;
+      } catch (x) { showErr(err, x); }
+    });
+  };
 }
 
 async function viewARForm(view, id) {
@@ -2197,6 +2318,7 @@ async function viewARForm(view, id) {
         <label class="f">№ счёта в 1С<input class="i" name="invNo" value="${v("invNo")}" placeholder="Например: 245"></label>
         <label class="f">Дата счёта<input class="i" type="date" name="invDate" value="${r ? esc(r.invDate) : todayIso()}"></label>
       </div>
+      <div id="adup"></div>
       <label class="f">Сумма счёта
         <div class="grid3"><input class="i mono" name="amount" inputmode="decimal" value="${r ? esc(String(r.amount).replace(".", ",")) : ""}" placeholder="0,00">
         <select class="i" name="currency">${Object.keys(CUR).map((c) => `<option ${(r ? r.currency : "KZT") === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
@@ -2271,6 +2393,17 @@ async function viewARForm(view, id) {
       drawF();
     }
   };
+  const dupCheck = () => {
+    const d = data(), nc = (x) => String(x || "").toLowerCase().replace(/тоо|ип|ао|[«»"'\s.,]/g, "");
+    const co = d.company || (r ? coOf(r) : curCo || companies[0].id);
+    const others = (cache.arAll?.items || items).filter((x) => !x.cancelled && x.id !== r?.id && coOf(x) === co);
+    const same = d.invNo.trim() && others.find((x) => x.invNo && x.invNo.trim().toLowerCase() === d.invNo.trim().toLowerCase() && x.invDate.slice(0, 4) === String(d.invDate).slice(0, 4));
+    const like = !same && d.client.trim() && d.amount > 0 && others.find((x) => nc(x.client) === nc(d.client) && Math.abs(x.amount - d.amount) < 0.01 && x.currency === d.currency);
+    $("#adup").innerHTML = same ? `<div class="dupw bad">⛔ Счёт № ${esc(same.invNo)} уже есть: <a href="#/ard/${esc(same.id)}">${arNo(same.no)} · ${esc(same.client)}</a>. Второй раз добавить нельзя.</div>`
+      : like ? `<div class="dupw">⚠ У клиента уже есть запись на ту же сумму: <a href="#/ard/${esc(like.id)}">${arNo(like.no)} · ${invTxt(like)}</a>. Если это та же перевозка — откройте её, а не создавайте новую.</div>` : "";
+  };
+  form.addEventListener("input", dupCheck);
+  if (!r) dupCheck();
   form.onsubmit = (e) => {
     e.preventDefault();
     const err = $("#aerr"); err.hidden = true;
@@ -2292,7 +2425,7 @@ async function viewARForm(view, id) {
   };
 }
 
-const AR_H = { company: ["🏢", ""], ar_created: ["🧾", "добавил(а) счёт"], ar_edited: ["✎", "изменил(а) счёт"], ar_avr: ["📄", "указал(а) АВР"], ar_paid: ["💰", "отметил(а) поступление"], ar_unpaid: ["↩", "удалил(а) поступление"], ar_cancelled: ["🚫", "отменил(а) счёт"], ar_restored: ["↺", "вернул(а) счёт"], comment: ["💬", ""] };
+const AR_H = { company: ["🏢", ""], ar_created: ["🧾", "добавил(а) счёт"], ar_edited: ["✎", "изменил(а) счёт"], ar_avr: ["📄", "отметил(а) реализацию"], ar_paid: ["💰", "отметил(а) поступление"], ar_unpaid: ["↩", "удалил(а) поступление"], ar_cancelled: ["🚫", "отменил(а) счёт"], ar_restored: ["↺", "вернул(а) счёт"], comment: ["💬", ""] };
 async function viewARDetail(view, id, seq) {
   const { item: r } = await api("GET", "ar/" + id);
   if (seq !== renderSeq) return;
@@ -2315,10 +2448,11 @@ async function viewARDetail(view, id, seq) {
         <dl class="kv">
           ${multiCo() ? `<dt>Компания</dt><dd>${coCell(r)}</dd>` : ""}
           <dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
-          <dt>Счёт в 1С</dt><dd>№ ${esc(r.invNo)} от ${ymd(r.invDate)}</dd>
+          <dt>Счёт в 1С</dt><dd>${r.invNo ? `№ ${esc(r.invNo)} от ${ymd(r.invDate)}` : '<span class="muted">без счёта — сразу реализация</span>'}</dd>
           ${r.service ? `<dt>За что</dt><dd>${esc(r.service)}</dd>` : ""}
           <dt>Условия</dt><dd>${esc(termsText(r))}</dd>
-          ${r.terms !== "prepay" && r.postFrom !== "invoice" ? `<dt>АВР</dt><dd>${r.avrDate ? "подписан " + ymd(r.avrDate) : '<span style="color:var(--amber)">ещё не подписан</span>'}${(r.avrFiles || []).map((f) => ` <button class="btn ghost sm" data-af="${esc(f.id)}">📎 ${esc(f.name)}</button>`).join("")}</dd>` : ""}
+          <dt>АВР</dt><dd>${r.avrDate ? `${r.avrNo ? "№ " + esc(r.avrNo) + " " : ""}от ${ymd(r.avrDate)}` : '<span style="color:var(--amber)">ещё нет</span>'}${(r.avrFiles || []).map((f) => ` <button class="btn ghost sm" data-af="${esc(f.id)}">📎 ${esc(f.name)}</button>`).join("")}</dd>
+          <dt>ЭСФ</dt><dd>${r.esfNo ? `№ ${esc(r.esfNo)} от ${ymd(r.esfDate)}` : '<span style="color:var(--amber)">ещё нет</span>'}</dd>
           <dt>Ответственный</dt><dd>${esc(r.ownerName)}</dd>
           ${r.note ? `<dt>Комментарий</dt><dd style="white-space:pre-wrap">${esc(r.note)}</dd>` : ""}
         </dl>
@@ -2329,11 +2463,13 @@ async function viewARDetail(view, id, seq) {
           <span class="small">${p.left <= 0 ? "✓ оплачено" : p.overdue ? `просрочка ${p.overdue} дн. (срок ${ymd(p.due)})` : p.due ? "до " + ymd(p.due) + (p.paid ? ", получено " + money(p.paid, r.currency) : "") : "срок начнётся после АВР"}</span></div>`).join("")}</div>
       </div>
 
-      ${c.waitAvr && !r.cancelled && (isOwner || isBuh) ? `<div class="card pad stack action" id="avrc"><h2>АВР подписан?</h2>
-        <p class="small muted">Укажите дату подписания акта — сайт посчитает срок оплаты ${r.postDays} дн.</p>
-        <div class="row"><input class="i" type="date" id="avd" value="${todayIso()}" style="flex:1"><label class="btn sm">📎 Скан АВР<input type="file" id="avf" accept="application/pdf,image/*" hidden></label></div>
-        <div class="small muted" id="avfn"></div><div class="err" hidden></div>
-        <button class="btn primary" id="avok">Сохранить дату АВР</button></div>` : ""}
+      ${!r.cancelled && (isOwner || isBuh) && (!r.avrDate || !r.esfNo) ? `<div class="card pad stack action" id="avrc"><h2>${r.avrDate ? "Добавить ЭСФ" : "Реализация: АВР и ЭСФ"}</h2>
+        <p class="small muted">${c.waitAvr ? `Срок оплаты ${r.postDays} дн. начнётся с даты АВР.` : "Отметьте акт и счёт-фактуру по этой перевозке — дубль создавать не нужно."}</p>
+        <div class="grid2"><label class="f">№ АВР<input class="i" id="avn" value="${esc(r.avrNo || "")}" placeholder="Например: 118"></label><label class="f">Дата АВР<input class="i" type="date" id="avd" value="${esc(r.avrDate || todayIso())}"></label></div>
+        <div class="grid2"><label class="f">№ ЭСФ<input class="i" id="esn" value="${esc(r.esfNo || "")}" placeholder="KZ-ESF-…"></label><label class="f">Дата ЭСФ<input class="i" type="date" id="esd" value="${esc(r.esfDate || r.avrDate || todayIso())}"></label></div>
+        <div class="row"><label class="btn sm">📎 Скан АВР<input type="file" id="avf" accept="application/pdf,image/*" hidden></label><span class="small muted" id="avfn"></span></div>
+        <div class="err" hidden></div>
+        <button class="btn primary" id="avok">Сохранить АВР / ЭСФ</button></div>` : ""}
 
       ${isBuh && c.left > 0 && !r.cancelled ? `<div class="card pad stack action pay" id="payc"><h2>Поступление от клиента</h2>
         <div class="grid2"><label class="f">Дата<input class="i" type="date" id="pd" value="${todayIso()}"></label><label class="f">Сумма, ${esc(r.currency)}<input class="i mono" id="pa" inputmode="decimal" value="${String(c.left).replace(".", ",")}"></label></div>
@@ -2374,7 +2510,7 @@ async function viewARDetail(view, id, seq) {
   if ($("#avf")) $("#avf").onchange = async (e) => { try { avrIds = await oneFile(e.target, $("#avfn")); } catch (x) { $("#avfn").textContent = x.message; } };
   if ($("#pfi")) $("#pfi").onchange = async (e) => { try { payIds = await oneFile(e.target, $("#pfn")); } catch (x) { $("#pfn").textContent = x.message; } };
   if ($("#avok")) $("#avok").onclick = (e) => busy(e.currentTarget, async () => {
-    try { await api("POST", "ar/" + r.id + "/avr", { avrDate: $("#avd").value, files: avrIds }); reload("Дата АВР сохранена"); } catch (x) { showErr($("#avrc .err"), x); }
+    try { await api("POST", "ar/" + r.id + "/avr", { avrDate: $("#avd").value, avrNo: $("#avn").value, esfNo: $("#esn").value, esfDate: $("#esd").value, files: avrIds }); reload("АВР / ЭСФ сохранены"); } catch (x) { showErr($("#avrc .err"), x); }
   });
   if ($("#pok")) $("#pok").onclick = (e) => busy(e.currentTarget, async () => {
     try { await api("POST", "ar/" + r.id + "/pay", { date: $("#pd").value, amount: $("#pa").value, comment: $("#pcm").value, files: payIds }); reload("Поступление отмечено 💰"); } catch (x) { showErr($("#payc .err"), x); }
@@ -2587,7 +2723,7 @@ async function start() {
   // Курс НБ РК — фоном, сайт его не ждёт; когда пришёл, перерисовываем экран (если пользователь ничего не вводит)
   loadRates().then(() => {
     const route = location.hash.slice(2).split("/")[0];
-    if (["new", "edit", "arnew", "aredit", "tasknew", "taskedit", "deadlines", "users"].includes(route)) return;
+    if (["new", "edit", "arnew", "arreal", "aredit", "tasknew", "taskedit", "deadlines", "users"].includes(route)) return;
     if (!rates?.rates?.USD || $(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
     router();
   });
@@ -2597,7 +2733,7 @@ window.addEventListener("hashchange", router);
 setInterval(async () => {
   if (!me || document.hidden) return;
   const route = location.hash.slice(2).split("/")[0];
-  if (["new", "edit", "req", "users", "arnew", "aredit", "ard", "cash", "ar", "tasks", "tasknew", "taskedit", "task", "deadlines"].includes(route)) return;
+  if (["new", "edit", "req", "users", "arnew", "arreal", "aredit", "ard", "cash", "ar", "tasks", "tasknew", "taskedit", "task", "deadlines"].includes(route)) return;
   if ($(".modal") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
   try { const before = JSON.stringify(cache.requests); await loadRequests(true); if (JSON.stringify(cache.requests) !== before) router(); } catch {}
 }, 60000);

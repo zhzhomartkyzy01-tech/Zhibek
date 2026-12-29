@@ -222,17 +222,32 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Руководители (согласующие), бухгалтерия и администратор видят всех клиентов; ответственный — только своих.
 const seesAllAR = (u) => u.admin || u.accountant || u.director;
 const canSeeAR = (u, r) => coOk(u, r.company) && (seesAllAR(u) || r.owner === u.login);
+// Один документ — одна запись: № счёта 1С (в пределах года) и № АВР не повторяются в компании.
+async function findArDup(st, company, { invNo, invDate, avrNo }, exceptId) {
+  const all = (await readAllReqs(st, "ar/")).filter((x) => !x.cancelled && x.id !== exceptId && (x.company || DEFAULT_CO.id) === company);
+  const n = (v) => String(v || "").trim().toLowerCase();
+  return all.find((x) => (invNo && n(x.invNo) === n(invNo) && String(x.invDate).slice(0, 4) === String(invDate).slice(0, 4)) || (avrNo && n(x.avrNo) === n(avrNo))) || null;
+}
+const dupFail = (d, what) => json({ error: "duplicate", dup: { id: d.id, no: d.no }, message: what + " уже есть в дебиторке: Д-" + String(d.no).padStart(4, "0") + " · " + d.client + ". Откройте её, чтобы не было дубля." }, 409);
 const intIn = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 function readAR(b) {
   const client = clean(b.client, 200), invNo = clean(b.invNo, 60), service = clean(b.service, 500), note = clean(b.note, 1000);
+  const avrNo = clean(b.avrNo, 60);
   if (!client) bad("Укажите клиента.");
-  if (!invNo) bad("Укажите номер счёта из 1С.");
-  if (!DATE_RE.test(String(b.invDate || ""))) bad("Укажите дату счёта.");
+  if (!invNo && !avrNo) bad("Укажите номер счёта из 1С.");
+  // реализация без счёта: дата документа = дата АВР
+  const invDate = DATE_RE.test(String(b.invDate || "")) ? b.invDate : !invNo && DATE_RE.test(String(b.avrDate || "")) ? b.avrDate : "";
+  if (!invDate) bad(invNo ? "Укажите дату счёта." : "Укажите дату АВР.");
   const amount = Math.round(Number(String(b.amount ?? "").replace(/\s/g, "").replace(",", ".")) * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e13) bad("Укажите сумму больше нуля.");
   const terms = TERMS[b.terms] ? b.terms : "post";
+  const docs = {};
+  if (b.avrNo !== undefined) docs.avrNo = avrNo;
+  if (b.esfNo !== undefined) docs.esfNo = clean(b.esfNo, 60);
+  if (b.esfDate !== undefined) docs.esfDate = DATE_RE.test(String(b.esfDate || "")) ? b.esfDate : "";
   return {
-    client, invNo, invDate: b.invDate, amount, service, note,
+    ...docs,
+    client, invNo, invDate, amount, service, note,
     currency: CURRENCIES.includes(b.currency) ? b.currency : "KZT",
     terms,
     prepayPct: terms === "prepay" ? 100 : terms === "split" ? intIn(b.prepayPct, 5, 95, 50) : 0,
@@ -247,7 +262,7 @@ const arSummary = (r, today) => {
   return {
     id: r.id, no: r.no, client: r.client, invNo: r.invNo, invDate: r.invDate, amount: r.amount, currency: r.currency,
     service: r.service, terms: r.terms, prepayPct: r.prepayPct, prepayDays: r.prepayDays, postDays: r.postDays, postFrom: r.postFrom,
-    avrDate: r.avrDate, company: r.company || DEFAULT_CO.id, owner: r.owner, ownerName: r.ownerName, created: r.created, updated: r.updated, cancelled: !!r.cancelled,
+    avrDate: r.avrDate, avrNo: r.avrNo || "", esfNo: r.esfNo || "", esfDate: r.esfDate || "", company: r.company || DEFAULT_CO.id, owner: r.owner, ownerName: r.ownerName, created: r.created, updated: r.updated, cancelled: !!r.cancelled,
     lastPay: (r.payments || []).reduce((m, p) => (p.date > m ? p.date : m), ""),
     payments: (r.payments || []).map((p) => ({ date: p.date, amount: p.amount })),
     ...c,
@@ -747,12 +762,15 @@ export default async (req) => {
         owner = LOGIN_RE.test(l) ? await st.get("users/" + l, { type: "json" }) : null;
         if (!owner) bad("Нет такого сотрудника.");
       }
+      const dup = await findArDup(st, f.company, f);
+      if (dup) return dupFail(dup, f.invNo && dup.invNo === f.invNo ? "Счёт № " + f.invNo : "АВР № " + f.avrNo);
       const files = Array.isArray(body.files) && body.files.length ? await takeFiles(st, me, body.files) : [];
+      const avrFiles = Array.isArray(body.avrFiles) && body.avrFiles.length ? await takeFiles(st, me, body.avrFiles) : [];
       const r = {
-        id: newId(), no: await nextNo(st, "meta/arcounter"), ...f, files, avrFiles: [], payments: [],
+        id: newId(), no: await nextNo(st, "meta/arcounter"), ...f, files, avrFiles, payments: [],
         owner: owner.login, ownerName: owner.name, author: me.login, history: [], created: Date.now(),
       };
-      log(r, me, "ar_created", "Счёт клиенту № " + f.invNo + (owner.login !== me.login ? ", ответственный: " + owner.name : ""));
+      log(r, me, "ar_created", (f.invNo ? "Счёт клиенту № " + f.invNo : "Реализация без счёта: АВР № " + f.avrNo) + (owner.login !== me.login ? ", ответственный: " + owner.name : ""));
       await st.setJSON("ar/" + r.id, r, { onlyIfNew: true });
       return json({ item: r });
     }
@@ -795,6 +813,8 @@ export default async (req) => {
       if (action === "update") {
         const f = readAR(body);
         f.company = await readCompany(st, body, (await st.get(key, { type: "json" }))?.company, me);
+        const dup = await findArDup(st, f.company, f, id);
+        if (dup) return dupFail(dup, f.invNo && dup.invNo === f.invNo ? "Счёт № " + f.invNo : "АВР № " + f.avrNo);
         r = await mutate(st, key, (r) => {
           if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Изменить может ответственный или бухгалтерия.");
           Object.assign(r, f);
@@ -804,11 +824,18 @@ export default async (req) => {
       } else if (action === "avr") {
         const d = String(body.avrDate || "");
         if (!DATE_RE.test(d)) bad("Укажите дату АВР.");
+        const avrNo = clean(body.avrNo, 60), esfNo = clean(body.esfNo, 60);
+        const esfDate = DATE_RE.test(String(body.esfDate || "")) ? body.esfDate : "";
+        const cur0 = await st.get(key, { type: "json" });
+        if (avrNo && cur0) { const dup = await findArDup(st, cur0.company || DEFAULT_CO.id, { avrNo }, id); if (dup) return dupFail(dup, "АВР № " + avrNo); }
+        const dd = (x) => x.split("-").reverse().join(".");
         r = await mutate(st, key, (r) => {
           if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Дату АВР указывает ответственный или бухгалтерия.");
           r.avrDate = d;
+          if (body.avrNo !== undefined) r.avrNo = avrNo;
+          if (body.esfNo !== undefined) { r.esfNo = esfNo; r.esfDate = esfNo ? esfDate || d : ""; }
           if (add.length) r.avrFiles = [...(r.avrFiles || []), ...add];
-          log(r, me, "ar_avr", "АВР подписан " + d.split("-").reverse().join("."));
+          log(r, me, "ar_avr", "АВР" + (r.avrNo ? " № " + r.avrNo : "") + " от " + dd(d) + (r.esfNo ? " · ЭСФ № " + r.esfNo + " от " + dd(r.esfDate) : ""));
         });
       } else if (action === "pay") {
         if (!isBuh) return fail(403, "forbidden", "Поступления отмечает бухгалтерия.");
