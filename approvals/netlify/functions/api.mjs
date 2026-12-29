@@ -219,7 +219,7 @@ async function getRates(st) {
 }
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Руководители (согласующие), бухгалтерия и администратор видят всех клиентов; ответственный — только своих.
-const seesAllAR = (u) => u.admin || u.accountant || u.approver || u.director;
+const seesAllAR = (u) => u.admin || u.accountant || u.director;
 const canSeeAR = (u, r) => seesAllAR(u) || r.owner === u.login;
 const intIn = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 function readAR(b) {

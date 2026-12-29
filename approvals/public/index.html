@@ -543,13 +543,13 @@ function renderShell() {
     isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
     (me.admin || me.accountant) ? ["all", "Все заявки", 0] : me.director ? ["all", "Кредиторка", 0] : null,
     (isBuh || me.director) ? ["report", "Сводка", 0] : null,
-    (me.admin || me.accountant || me.approver || me.director) ? ["cash", "Денежный поток", 0] : null,
+    (me.admin || me.accountant || me.director) ? ["cash", "Денежный поток", 0] : null,
     me.admin ? ["export", "Архив", 0] : null,
     me.admin ? ["users", "Сотрудники", 0] : null,
   ].filter(Boolean);
   const route = (location.hash.slice(2).split("/")[0]) || "";
   document.title = (c.inbox + (isBuh ? c.pay : 0) ? `(${c.inbox + (isBuh ? c.pay : 0)}) ` : "") + T("Согласование счетов · Zhebe");
-  const roles = [me.admin && "администратор", me.approver && "согласующий", me.accountant && "бухгалтерия"].filter(Boolean).map(T).join(", ") || T("сотрудник");
+  const roles = [me.admin && "администратор", me.approver && "согласующий", me.accountant && "бухгалтерия", me.director && "руководство"].filter(Boolean).map(T).join(", ") || T("сотрудник");
   return `
   <header class="top no-print"><div class="top-in">
     <a class="brand" href="#/"><span class="plate"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span><b>Согласование счетов</b></a>
@@ -634,7 +634,7 @@ async function router() {
     if (route === "arnew") return viewARForm(view, null);
     if (route === "aredit") return viewARForm(view, arg);
     if (route === "ard") return viewARDetail(view, arg, seq);
-    if (route === "ar" || (route === "cash" && (me.admin || me.accountant || me.approver || me.director))) {
+    if (route === "ar" || (route === "cash" && (me.admin || me.accountant || me.director))) {
       return await swr(seq, "ar", loadAR, () => (route === "ar" ? viewAR(view) : viewCash(view)));
     }
     if (route === "fin" && (me.admin || me.accountant || me.director)) {
