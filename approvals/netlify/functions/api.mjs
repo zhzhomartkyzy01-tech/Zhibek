@@ -136,8 +136,8 @@ async function readAllReqs(st, prefix = "req/") {
 // ---- задачи финотдела ----
 const TASK_ST = { new: "Новая", work: "В работе", check: "На проверке", done: "Готово" };
 const REPEATS = { none: "Без повтора", monthly: "Каждый месяц", quarterly: "Каждый квартал", yearly: "Каждый год" };
-const isChief = (u) => !!(u.admin || (u.accountant && u.approver && !coAccess(u)));
-const seesTasks = (u) => !!(u.admin || (u.accountant && !coAccess(u)));
+const isChief = (u) => !!(u.admin || (u.accountant && u.approver));
+const seesTasks = (u) => !!(u.admin || u.accountant);
 const canSeeTask = (u, t) => isChief(u) || t.assignee === u.login || t.author === u.login;
 function readTask(b) {
   const title = clean(b.title, 200);

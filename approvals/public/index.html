@@ -587,7 +587,7 @@ function renderShell() {
     ["mine", "Мои заявки", c.fix],
     ["ar", "Дебиторка", c.arOver],
     (me.admin || me.accountant || me.director) ? ["fin", "Финансы", 0] : null,
-    (me.admin || (me.accountant && !me.companies?.length)) ? ["tasks", "Задачи", c.tasks] : null,
+    (me.admin || me.accountant) ? ["tasks", "Задачи", c.tasks] : null,
     isBuh ? ["pay", "Бухгалтерия", c.pay] : null,
     (me.admin || me.accountant) ? ["all", "Все заявки", 0] : me.director ? ["all", "Кредиторка", 0] : null,
     (isBuh || me.director) ? ["report", "Сводка", 0] : null,
