@@ -173,6 +173,10 @@ table.t{width:100%;border-collapse:collapse}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0;word-break:break-word}
 select.i.urgsel{width:auto;flex:none;height:auto;min-height:0;padding:4px 30px 4px 12px;border-radius:999px;font-size:13px;font-weight:700}select.i.urgsel.su-urgent{background-color:#fff1dc;color:#9a5b00;border-color:#f3c27a}select.i.urgsel.su-asap{background-color:#fde4e1;color:#b42318;border-color:#f2a49b}
+.cosw{background:#1b3a2f;color:#fff;border:1px solid #2c5244;border-radius:999px;padding:7px 30px 7px 14px;font:inherit;font-size:14px;font-weight:700;max-width:260px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#ffd200 50%),linear-gradient(135deg,#ffd200 50%,transparent 50%);background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer}
+.cosw option{color:#13201b;background:#fff}
+.cotag{display:inline-block;font-size:11px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.cohead{display:inline-block;font-size:13px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:4px}
 .gtot{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:12px 16px 4px}
 .gt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#f7f8f7;border:1px solid #e3e7e5;border-radius:12px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit}
 .gt:hover{border-color:#b9c4bf}.gt.on{background:#fff8d6;border-color:#ffd200;box-shadow:0 0 0 1px #ffd200 inset}
@@ -357,6 +361,33 @@ const EXP_CATS = {
   admin: ["Аренда и коммунальные услуги", "Связь и интернет", "Канцтовары и хозтовары", "Командировка", "Ремонт и обслуживание", "Обучение", "Представительские расходы", "Прочие административные"],
 };
 const isMemo = (r) => r.kind === "memo";
+// ---------- компании группы ----------
+let companies = [{ id: "zhebe", name: "ТОО «Zhebe Logistics»" }];
+let curCo = localStorage.getItem("appr_co") || "";
+const multiCo = () => companies.length > 1;
+const canSwitchCo = () => me && (me.admin || me.accountant || me.director);
+const coOf = (r) => r.company || companies[0].id;
+const coName = (id) => (companies.find((c) => c.id === id) || {}).name || "";
+const coShort = (id) => coName(id).replace(/^(ТОО|ИП|АО)\s*/, "").replace(/[«»"]/g, "");
+const inCo = (r) => !curCo || coOf(r) === curCo;
+const coTag = (r, force) => (multiCo() && (force || !curCo) ? `<span class="cotag">${esc(coShort(coOf(r)))}</span>` : "");
+function applyCo() {
+  if (cache.reqAll) cache.requests = cache.reqAll.filter(inCo);
+  if (cache.arAll) cache.ar = { ...cache.arAll, items: cache.arAll.items.filter(inCo) };
+}
+const coSelect = (sel, name = "company") => multiCo() ? `<label class="f">Компания<select class="i" name="${name}">${companies.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : "";
+// остаток на счетах: по выбранной компании или сумма по всем
+function cashOf(resp) {
+  if (!resp) return null;
+  const by = resp.byCo || { [companies[0].id]: resp.cash };
+  if (curCo) return by[curCo] || null;
+  const list = Object.values(by).filter(Boolean);
+  if (!list.length) return null;
+  const bal = {};
+  list.forEach((c) => Object.entries(c.bal || {}).forEach(([k, v]) => (bal[k] = (bal[k] || 0) + v)));
+  const last = list.sort((a, b) => b.at - a.at)[0];
+  return { bal, at: last.at, name: last.name, sum: list.length > 1 };
+}
 // Статья расходов (управленческий учёт). У старых заявок статьи нет — определяем по полю «Клиент».
 const EXP_GROUPS = { sup: "Поставщики", fot: "ФОТ", tax: "Налоги", mkt: "Маркетинг", adm: "Прочие адм. расходы" };
 const COST_ICON = { sup: "🚚", fot: "👥", tax: "🏛", mkt: "📣", adm: "🏢" };
@@ -523,10 +554,11 @@ async function renderAuth() {
 
 // ---------- shell ----------
 function counts() {
-  const list = cache.requests || [];
-  const inbox = list.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")).length;
+  const list = cache.requests || [], every = cache.reqAll || list;
+  // «На согласование» и «Мои заявки» — по всем компаниям, чтобы ничего не пропустить
+  const inbox = every.filter((r) => r.status === "pending" && r.approvers.some((a) => a.login === me.login && a.status === "pending")).length;
   const pay = list.filter((r) => r.status === "approved").length;
-  const fix = list.filter((r) => r.author === me.login && r.status === "rejected").length;
+  const fix = every.filter((r) => r.author === me.login && r.status === "rejected").length;
   const arOver = (cache.ar?.items || []).filter((r) => r.state === "overdue" && (me.accountant || r.owner === me.login)).length;
   const tc = cache.tasks, tToday = tc?.today || "";
   const tasks = (tc?.items || []).filter((t) => t.status !== "done" && ((t.assignee === me.login && t.due <= tToday && t.status !== "check") || (tc.chief && t.status === "check"))).length;
@@ -555,6 +587,7 @@ function renderShell() {
   <header class="top no-print"><div class="top-in">
     <a class="brand" href="#/"><span class="plate"><img src="zhebe-logo.svg" alt="Zhebe Logistics"></span><b>Согласование счетов</b></a>
     <span class="spacer"></span>
+    ${multiCo() && canSwitchCo() ? `<select class="cosw" id="cosel" title="Компания">${[["", "Все компании"], ...companies.map((c) => [c.id, c.name])].map(([k, t]) => `<option value="${esc(k)}" ${curCo === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}
     ${langSwitch("dark")}
     <a class="btn primary sm" href="#/new">＋ Новая заявка</a>
     <div class="who">
@@ -575,11 +608,12 @@ function bindShell() {
   mb.onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
   document.addEventListener("click", () => { if (menu) menu.hidden = true; }, { once: true });
   $("#m-out").onclick = () => logout();
+  if ($("#cosel")) $("#cosel").onchange = (e) => { curCo = e.target.value; localStorage.setItem("appr_co", curCo); applyCo(); cache.cash = cashOf(cache.cashResp); router(); };
   $("#m-pw").onclick = () => { menu.hidden = true; changePassword(); };
 }
 
 async function loadRequests(force) {
-  if (!cache.requests || force) cache.requests = (await api("GET", "req")).requests;
+  if (!cache.requests || force) { cache.reqAll = (await api("GET", "req")).requests; applyCo(); }
   return cache.requests;
 }
 
@@ -640,7 +674,8 @@ async function router() {
     }
     if (route === "fin" && (me.admin || me.accountant || me.director)) {
       if (!cache.requests) await loadRequests();
-      if (cache.cash === undefined) cache.cash = (await api("GET", "cash").catch(() => ({ cash: null }))).cash;
+      if (cache.cashResp === undefined) cache.cashResp = await api("GET", "cash").catch(() => null);
+      cache.cash = cashOf(cache.cashResp);
       if (seq !== renderSeq) return;
       return await swr(seq, "ar", loadAR, () => viewFin(view));
     }
@@ -665,7 +700,8 @@ const listState = { q: "", status: "", kind: "", group: "", urg: "", sub: { inbo
 
 function viewList(view, route) {
   if (!LIST_TITLES[route]) { location.replace("#/"); return; }
-  const all = cache.requests || [];
+  const personal = route === "inbox" || route === "mine";
+  const all = (personal ? cache.reqAll : cache.requests) || [];
   const subs = {
     inbox: [["todo", "Ждут меня"], ["done", "Я уже решил(а)"]],
     mine: [["active", "В работе"], ["all", "Все мои"]],
@@ -695,7 +731,7 @@ function viewList(view, route) {
     totals = `<div class="totals">${Object.entries(by).map(([c, s]) => `<div class="total"><span class="small muted">К оплате, ${esc(c)}</span><b class="mono">${money(s, c)}</b></div>`).join("")}</div>`;
   }
   view.innerHTML = `
-    <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>${title}</h1>${sub2 ? `<p class="muted small">${sub2}</p>` : ""}</div>${totals}</div>
+    <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>${title}${multiCo() ? `<span class="cohead">${esc(curCo && !personal ? coShort(curCo) : "Все компании")}</span>` : ""}</h1>${sub2 ? `<p class="muted small">${sub2}</p>` : ""}</div>${totals}</div>
     <div class="card">
       <div class="toolbar">
         ${subs ? `<div class="seg" style="flex:none">${subs.map(([k, t]) => `<label><input type="radio" name="sub" value="${k}" ${k === sub ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>` : ""}
@@ -746,7 +782,7 @@ function renderRows(rows, route) {
   ${rows.map((r) => `<tr data-id="${esc(r.id)}" class="${myTurn(r) ? "mine-turn" : ""}">
     <td class="num">${no(r.no)}</td>
     <td class="small nowrap">${dShort(r.created)}</td>
-    <td>${kindTag(r)}<b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}${isMemo(r) ? " · " + esc(r.category) : ""}</div></td>
+    <td>${coTag(r, route === "inbox" || route === "mine")}${kindTag(r)}<b>${esc(r.client)}</b><div class="small muted">${esc(r.agent)}${isMemo(r) ? " · " + esc(r.category) : ""}</div></td>
     <td class="amt mono">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</td>
     <td>${urg(r.urgency)}${r.dueDate ? `<div class="small muted nowrap">до ${ymd(r.dueDate)}</div>` : ""}</td>
     <td>${apprDots(r)}</td>
@@ -754,7 +790,7 @@ function renderRows(rows, route) {
     ${route !== "mine" ? `<td class="small">${esc(r.authorName)}</td>` : ""}
   </tr>`).join("")}</tbody></table></div>`;
   const cards = `<div class="cards">${rows.map((r) => `<a class="rc ${myTurn(r) ? "mine-turn" : ""}" href="#/req/${esc(r.id)}">
-    <div class="l1"><b>${kindTag(r)}${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</b></div>
+    <div class="l1"><b>${coTag(r, route === "inbox" || route === "mine")}${kindTag(r)}${esc(r.client)}</b><b class="mono nowrap">${money(r.amount, r.currency)}${kzt(r.amount, r.currency, "kzt blk")}</b></div>
     <div class="small muted">${no(r.no)} · ${esc(r.agent)} · ${dShort(r.created)}${route !== "mine" ? " · " + esc(r.authorName) : ""}</div>
     <div class="l2">${pill(r.status)} ${r.urgency !== "normal" ? urg(r.urgency) : ""} ${apprDots(r)}</div>
   </a>`).join("")}</div>`;
@@ -785,6 +821,7 @@ async function viewForm(view, editId, kindArg) {
   <form id="rf" class="grid2" style="align-items:start" novalidate>
     <div class="card pad stack">
       <h2>${memo ? "1. Служебная записка" : "1. Счёт"}</h2>
+      ${coSelect(r ? coOf(r) : curCo || companies[0].id)}
       ${memo ? `<p class="small muted" style="margin-top:-6px">Заполните поля — сайт сам составит служебную записку в PDF. На ней появятся штампы согласующих и бухгалтерии.</p>
       <div class="f" style="display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:13px;color:var(--muted)">Вид расхода
         <div class="seg">${Object.entries(EXP_TYPES).map(([k, t]) => `<label><input type="radio" name="expType" value="${k}" ${exp0 === k ? "checked" : ""}><span>${EXP_ICON[k]} ${t}</span></label>`).join("")}</div>
@@ -1006,14 +1043,14 @@ async function viewDetail(view, id, seq) {
         <div><div class="amount-big mono">${money(r.amount, r.currency)}</div>${kzt(r.amount, r.currency, "kzt big")}${rateNote(r.currency)}<div class="row" style="margin-top:6px">${(me.accountant || me.admin) && !["paid", "cancelled"].includes(r.status) ? `<select class="i urgsel su-${esc(r.urgency)}" id="urgsel" title="Срочность (меняет бухгалтерия)">${Object.entries(URG).map(([k, v]) => `<option value="${k}" ${r.urgency === k ? "selected" : ""}>${v}</option>`).join("")}</select>` : urg(r.urgency)}${r.dueDate ? `<span class="small">оплатить до <b>${ymd(r.dueDate)}</b></span>` : ""}</div></div>
         <dl class="kv">
           ${memo ? `<dt>Документ</dt><dd>${kindTag(r)}Служебная записка</dd>
-          <dt>Статья расходов</dt><dd>${costCell(r)}</dd>
+          ${multiCo() ? `<dt>Компания</dt><dd><b>${esc(coName(coOf(r)))}</b></dd>` : ""}<dt>Статья расходов</dt><dd>${costCell(r)}</dd>
           <dt>Вид расхода</dt><dd>${EXP_ICON[r.expType] || ""} ${esc(EXP_TYPES[r.expType] || "")}</dd>
           <dt>Статья</dt><dd>${esc(r.category)}</dd>
           ${r.expType === "transport" ? `<dt>Перевозка</dt><dd>${esc(r.ref)}</dd><dt>Перевыставить</dt><dd>${r.rebill ? "<b>Да</b>, клиенту" : "Нет"}</dd>` : ""}
           <dt>За что платим</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Получатель</dt><dd><b>${esc(r.agent)}</b></dd>
           <dt>Обоснование</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>`
-          : `<dt>Статья расходов</dt><dd>${costCell(r)}</dd><dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
+          : `${multiCo() ? `<dt>Компания</dt><dd><b>${esc(coName(coOf(r)))}</b></dd>` : ""}<dt>Статья расходов</dt><dd>${costCell(r)}</dd><dt>Клиент</dt><dd><b>${esc(r.client)}</b></dd>
           <dt>Агент</dt><dd><b>${esc(r.agent)}</b></dd>
           ${r.purpose ? `<dt>Назначение</dt><dd style="white-space:pre-wrap">${esc(r.purpose)}</dd>` : ""}`}
           <dt>Инициатор</dt><dd>${esc(r.authorName)}${r.authorPosition ? `<div class="small muted">${esc(r.authorPosition)}</div>` : ""}</dd>
@@ -1251,7 +1288,7 @@ function viewReport(view) {
   const plural = (n) => n + " " + (n % 10 === 1 && n % 100 !== 11 ? "счёт" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "счёта" : "счетов");
 
   view.innerHTML = `
-  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Сводка: ${longDate(new Date())}</h1>
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Сводка: ${longDate(new Date())}${multiCo() ? `<span class="cohead">${esc(curCo ? coShort(curCo) : "Все компании")}</span>` : ""}</h1>
     <p class="muted small">Что оплатить сегодня, что придёт завтра и что ещё на согласовании. Суммы по каждой валюте отдельно.</p></div>
     <button class="btn no-print" id="prt">🖨 Распечатать</button></div>
   <div class="kpis">
@@ -1382,9 +1419,9 @@ function exportCosts(rows, title) {
   const rate = rates?.date ? "Пересчёт в тенге по курсу НБ РК на " + ymd(rates.date) + ": " + curs.filter((c) => c !== "KZT").map((c) => "1 " + c + " = " + (rates.rates[c] || "?") + " ₸").join(", ") : "";
   const s1 = { name: "Итоги по статьям", widths: [26, 9, ...curs.map(() => 18), 20], freeze: 3, bold: [2, lines.length + 3],
     rows: [[title], [rate], head, ...lines, ["Итого", sum(1), ...curs.map((_, i) => sum(2 + i)), sum(2 + curs.length)]] };
-  const s2 = { name: "Заявки", widths: [8, 11, 24, 30, 30, 16, 7, 16, 22, 12, 12, 20],
-    rows: [["№", "Дата", "Статья расходов", "Клиент / за что", "Агент / получатель", "Сумма", "Валюта", "≈ в тенге", "Статус", "Оплатить до", "Оплачено", "Инициатор"],
-      ...rows.map((r) => [no(r.no), dShort(r.created), EXP_GROUPS[expGroup(r)], r.client, r.agent, r.amount, r.currency, toKzt(r.amount, r.currency) ?? "", STATUS[r.status], r.dueDate ? ymd(r.dueDate) : "", r.paidAt ? dShort(r.paidAt) : "", r.authorName])] };
+  const s2 = { name: "Заявки", widths: [8, 24, 11, 24, 30, 30, 16, 7, 16, 22, 12, 12, 20],
+    rows: [["№", "Компания", "Дата", "Статья расходов", "Клиент / за что", "Агент / получатель", "Сумма", "Валюта", "≈ в тенге", "Статус", "Оплатить до", "Оплачено", "Инициатор"],
+      ...rows.map((r) => [no(r.no), coName(coOf(r)), dShort(r.created), EXP_GROUPS[expGroup(r)], r.client, r.agent, r.amount, r.currency, toKzt(r.amount, r.currency) ?? "", STATUS[r.status], r.dueDate ? ymd(r.dueDate) : "", r.paidAt ? dShort(r.paidAt) : "", r.authorName])] };
   downloadFile(makeXlsx([s1, s2]), "Расходы по статьям " + isoDay(new Date()) + ".xlsx");
 }
 function lastWeek() {
@@ -1488,6 +1525,27 @@ function viewExport(view) {
   };
 }
 
+// ---------- компании (админ) ----------
+function companiesForm() {
+  const list = companies.map((c) => ({ ...c }));
+  const m = modal(`<h2>Компании</h2>
+    <p class="small muted">У каждой заявки, служебки и счёта дебиторки будет поле «Компания». Вверху сайта появится переключатель: одна компания или все вместе. Старые заявки относятся к первой компании.</p>
+    <div class="stack" id="colist" style="gap:8px"></div>
+    <button class="btn sm" id="coadd" style="align-self:flex-start">＋ Добавить компанию</button>
+    <div class="err" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="cocx">Отмена</button><button class="btn primary" id="cook">Сохранить</button></div>`);
+  const draw = () => {
+    $("#colist").innerHTML = list.map((c, i) => `<div class="row" style="flex-wrap:nowrap"><span class="small muted" style="width:20px">${i + 1}.</span><input class="i" data-i="${i}" value="${esc(c.name)}" placeholder="ТОО «Название»"></div>`).join("");
+    $$("#colist input").forEach((el) => (el.oninput = () => (list[el.dataset.i].name = el.value)));
+  };
+  draw();
+  $("#coadd").onclick = () => { list.push({ id: "", name: "" }); draw(); $$("#colist input").pop().focus(); };
+  $("#cocx").onclick = m.close;
+  $("#cook").onclick = (e) => busy(e.currentTarget, async () => {
+    try { const d = await api("POST", "admin/companies", { companies: list }); companies = d.companies; m.close(); toast("Сохранено"); router(); } catch (x) { showErr(m.root.querySelector(".err"), x); }
+  });
+}
+
 // ---------- users (admin) ----------
 // Добавить сотрудников списком: строки, скопированные из Excel (Логин, Пароль, ФИО, Должность, Роль)
 function parseRoles(t) {
@@ -1540,7 +1598,7 @@ async function viewUsers(view) {
   const { users } = await api("GET", "admin/users");
   view.innerHTML = `
   <div class="head"><div class="stack" style="gap:2px;flex:1"><h1>Сотрудники</h1><p class="muted small">Выдайте каждому логин и пароль. Создавать заявки могут все; согласующих и бухгалтерию отметьте галочками.</p></div>
-  <div class="row"><button class="btn" id="bulku">📋 Добавить списком из Excel</button><button class="btn primary" id="addu">＋ Добавить сотрудника</button></div></div>
+  <div class="row"><button class="btn" id="cosbtn">🏢 Компании</button><button class="btn" id="bulku">📋 Добавить списком из Excel</button><button class="btn primary" id="addu">＋ Добавить сотрудника</button></div></div>
   <div class="card">
     <div class="tbl"><table class="t"><thead><tr><th>ФИО</th><th>Логин</th><th>Роли</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr data-u="${esc(u.login)}" style="${u.blocked ? "opacity:.6" : ""}"><td><b>${esc(u.name)}</b><div class="small muted">${esc(u.position)}</div></td><td class="mono">${esc(u.login)}</td><td>${rolesHtml(u)}</td><td style="text-align:right"><button class="btn sm">Изменить</button></td></tr>`).join("")}
@@ -1549,6 +1607,7 @@ async function viewUsers(view) {
   </div>`;
   $("#addu").onclick = () => userForm(null);
   $("#bulku").onclick = () => bulkForm(users);
+  $("#cosbtn").onclick = () => companiesForm();
   $$("[data-u]").forEach((el) => (el.onclick = () => userForm(users.find((u) => u.login === el.dataset.u))));
 }
 function userForm(u) {
@@ -2010,7 +2069,7 @@ function arCalc(r, today = todayIso()) {
 }
 
 async function loadAR(force) {
-  if (!cache.ar || force) cache.ar = await api("GET", "ar");
+  if (!cache.ar || force) { cache.arAll = await api("GET", "ar"); applyCo(); }
   return cache.ar;
 }
 const arListState = { sub: "open", q: "", owner: "" };
@@ -2096,6 +2155,7 @@ async function viewARForm(view, id) {
   <form id="af" class="grid2" style="align-items:start" novalidate>
     <div class="card pad stack">
       <h2>1. Счёт</h2>
+      ${coSelect(r ? coOf(r) : curCo || companies[0].id)}
       <label class="f">Клиент<input class="i" name="client" list="clist" value="${v("client")}" placeholder="Например: ТОО «Альфа»" autocomplete="off"><datalist id="clist">${clients.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
       <div class="grid2">
         <label class="f">№ счёта в 1С<input class="i" name="invNo" value="${v("invNo")}" placeholder="Например: 245"></label>
@@ -2306,7 +2366,9 @@ async function viewARDetail(view, id, seq) {
 // ---------- денежный поток: поступления от клиентов против платежей ----------
 const cashState = { cur: "KZT", over: false };
 async function viewCash(view) {
-  const [{ items }, reqs, { cash }] = await Promise.all([loadAR(true), loadRequests(true), api("GET", "cash")]);
+  const [{ items }, reqs, cashResp] = await Promise.all([loadAR(true), loadRequests(true), api("GET", "cash")]);
+  cache.cashResp = cashResp;
+  const cash = cashOf(cashResp);
   const today = todayIso(), cur = cashState.cur;
   const isBuh = me.accountant || me.admin;
   const mon0 = addDays(new Date(), -((new Date().getDay() + 6) % 7)); mon0.setHours(0, 0, 0, 0);
@@ -2340,13 +2402,13 @@ async function viewCash(view) {
   open.filter((r) => r.overdueSum).forEach((r) => { (byOwner[r.ownerName] ||= []).push(r); });
   const wl = (w) => ymd(w.from).slice(0, 5) + "–" + ymd(w.to).slice(0, 5);
   view.innerHTML = `
-  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Денежный поток</h1>
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Денежный поток${multiCo() ? `<span class="cohead">${esc(curCo ? coShort(curCo) : "Все компании")}</span>` : ""}</h1>
     <p class="muted small">Прогноз на 8 недель: сколько придёт от клиентов (по срокам из дебиторки) и сколько нужно заплатить (согласованные и согласуемые счета и служебные записки). Так видно кассовый разрыв заранее.</p></div>
     <select class="i" id="ccur" style="width:auto">${curs.map((c) => `<option ${c === cur ? "selected" : ""}>${c}</option>`).join("")}</select></div>
   <div class="kpis">
     <div class="kpi"><div class="small muted">Остаток на счетах, ${esc(cur)}</div>
-      ${isBuh ? `<div class="row" style="flex-wrap:nowrap;margin-top:4px"><input class="i mono" id="cbal" inputmode="decimal" value="${start != null ? String(start).replace(".", ",") : ""}" placeholder="Введите остаток"><button class="btn sm" id="cbs">OK</button></div>` : `<div class="kv2"><div class="mono">${start != null ? money(start, cur) : "—"}</div></div>`}
-      <div class="small faint">${cash?.at ? "обновлено " + dt(cash.at) + ", " + esc(cash.name) : "бухгалтерия указывает остаток"}</div></div>
+      ${isBuh && (curCo || !multiCo()) ? `<div class="row" style="flex-wrap:nowrap;margin-top:4px"><input class="i mono" id="cbal" inputmode="decimal" value="${start != null ? String(start).replace(".", ",") : ""}" placeholder="Введите остаток"><button class="btn sm" id="cbs">OK</button></div>` : `<div class="kv2"><div class="mono">${start != null ? money(start, cur) : "—"}</div></div>`}
+      <div class="small faint">${cash?.sum ? "сумма по всем компаниям · чтобы ввести остаток, выберите компанию вверху" : cash?.at ? "обновлено " + dt(cash.at) + ", " + esc(cash.name) : "бухгалтерия указывает остаток"}</div></div>
     <div class="kpi ok"><div class="small muted">Придёт от клиентов за 8 недель</div><div class="kv2"><div class="mono">${money(weeks.reduce((s, w) => s + w.inn, 0), cur)}</div></div><div class="small faint">по срокам оплаты</div></div>
     <div class="kpi"><div class="small muted">Нужно заплатить за 8 недель</div><div class="kv2"><div class="mono">${money(weeks.reduce((s, w) => s + w.out, 0), cur)}</div></div><div class="small faint">счета и служебные записки</div></div>
     <div class="kpi ${gap ? "hot" : "ok"}"><div class="small muted">${gap ? "Кассовый разрыв" : "Разрыва не видно"}</div><div class="kv2"><div class="mono">${gap ? money(gap.end, cur) : money(bal, cur)}</div></div><div class="small faint">${gap ? "на неделе " + wl(gap) : "остаток через 8 недель"}</div></div>
@@ -2376,7 +2438,7 @@ async function viewCash(view) {
   $("#ccur").onchange = (e) => { cashState.cur = e.target.value; viewCash(view); };
   $("#cover").onchange = (e) => { cashState.over = e.target.checked; viewCash(view); };
   if ($("#cbs")) $("#cbs").onclick = (e) => busy(e.currentTarget, async () => {
-    try { await api("POST", "cash", { ...(cash?.bal || {}), [cur]: $("#cbal").value }); toast("Остаток сохранён"); viewCash(view); } catch (x) { toast(x.message); }
+    try { await api("POST", "cash", { ...(cash?.bal || {}), [cur]: $("#cbal").value, company: curCo || companies[0].id }); cache.cashResp = undefined; toast("Остаток сохранён"); viewCash(view); } catch (x) { toast(x.message); }
   });
 }
 
@@ -2427,7 +2489,7 @@ function viewFin(view) {
   const [yy, mm] = m.split("-").map(Number);
   const shift = (d) => { const x = new Date(yy, mm - 1 + d, 1); finState.m = x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0"); viewFin(view); };
   view.innerHTML = `
-  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Финансы</h1>
+  <div class="head"><div class="stack" style="gap:2px;flex:1;min-width:220px"><h1>Финансы${multiCo() ? `<span class="cohead">${esc(curCo ? coShort(curCo) : "Все компании")}</span>` : ""}</h1>
     <p class="muted small">Доходы, расходы по статьям, план и кассовый разрыв в одном окне. Все валюты пересчитаны в тенге${rates?.date ? " по курсу НБ РК на " + ymd(rates.date) : ""}.</p></div>
     <div class="monthsw"><button class="btn sm" id="fprev">‹</button><b>${MONTHS_GEN[mm - 1]} ${yy}</b><button class="btn sm" id="fnext">›</button></div>
     <button class="btn" id="fxls">⬇ Excel</button></div>
@@ -2480,6 +2542,8 @@ function viewFin(view) {
 async function start() {
   try { me = (await api("GET", "me")).user; }
   catch { return; }
+  try { const d = await api("GET", "companies"); if (d.companies?.length) companies = d.companies; } catch {}
+  if ((curCo && !companies.some((c) => c.id === curCo)) || !canSwitchCo()) curCo = "";
   if (!location.hash || location.hash === "#") location.replace("#/");
   router();
   // Курс НБ РК — фоном, сайт его не ждёт; когда пришёл, перерисовываем экран (если пользователь ничего не вводит)

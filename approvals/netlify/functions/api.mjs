@@ -246,7 +246,7 @@ const arSummary = (r, today) => {
   return {
     id: r.id, no: r.no, client: r.client, invNo: r.invNo, invDate: r.invDate, amount: r.amount, currency: r.currency,
     service: r.service, terms: r.terms, prepayPct: r.prepayPct, prepayDays: r.prepayDays, postDays: r.postDays, postFrom: r.postFrom,
-    avrDate: r.avrDate, owner: r.owner, ownerName: r.ownerName, created: r.created, updated: r.updated, cancelled: !!r.cancelled,
+    avrDate: r.avrDate, company: r.company || DEFAULT_CO.id, owner: r.owner, ownerName: r.ownerName, created: r.created, updated: r.updated, cancelled: !!r.cancelled,
     lastPay: (r.payments || []).reduce((m, p) => (p.date > m ? p.date : m), ""),
     payments: (r.payments || []).map((p) => ({ date: p.date, amount: p.amount })),
     ...c,
@@ -257,7 +257,7 @@ const canSee = (u, r) => u.admin || u.accountant || u.director || r.author === u
 const summary = (r) => ({
   id: r.id, no: r.no, client: r.client, agent: r.agent, amount: r.amount, currency: r.currency,
   urgency: r.urgency, dueDate: r.dueDate, status: r.status, author: r.author, authorName: r.authorName,
-  kind: r.kind || "invoice", expType: r.expType || "", category: r.category || "", cost: r.cost || deriveCost(r),
+  kind: r.kind || "invoice", expType: r.expType || "", category: r.category || "", cost: r.cost || deriveCost(r), company: r.company || DEFAULT_CO.id,
   created: r.created, updated: r.updated,
   approvers: r.approvers.map((a) => ({ login: a.login, name: a.name, status: a.status })),
   paidAt: r.payment?.at || null,
@@ -294,6 +294,18 @@ async function loadFiles(st, list) {
   return out;
 }
 // Служебная записка: client = тема (за что платим), agent = получатель, purpose = обоснование.
+// Компании группы. Список хранится в meta/companies; у старых записей компании нет — это первая (основная).
+const DEFAULT_CO = { id: "zhebe", name: "ТОО «Zhebe Logistics»" };
+async function getCompanies(st) {
+  const l = await st.get("meta/companies", { type: "json" });
+  return Array.isArray(l) && l.length ? l : [DEFAULT_CO];
+}
+async function readCompany(st, b, cur) {
+  const cos = await getCompanies(st);
+  if (cos.some((c) => c.id === b.company)) return b.company;
+  return cur || cos[0].id;
+}
+const cashKey = (id) => (id === DEFAULT_CO.id ? "meta/cash" : "meta/cash/" + id);
 // Статья расходов (управленческий учёт): поставщики, ФОТ, налоги, маркетинг, прочие адм. расходы
 const COSTS = ["sup", "fot", "tax", "mkt", "adm"];
 // Статья для заявок, где её не выбрали: по тексту «клиент / за что», статьи СЗ и назначения
@@ -421,6 +433,21 @@ export default async (req) => {
 
     if (path === "me" && m === "GET") return json({ user: publicUser(me) });
     if (path === "rates" && m === "GET") return json(await getRates(st));
+    if (path === "companies" && m === "GET") return json({ companies: await getCompanies(st) });
+    if (path === "admin/companies" && m === "POST") {
+      if (!me.admin) return fail(403, "forbidden", "Только администратор.");
+      const old = await getCompanies(st), out = [];
+      for (const c of Array.isArray(body.companies) ? body.companies.slice(0, 20) : []) {
+        const name = clean(c?.name, 120);
+        if (!name) continue;
+        const id = old.some((o) => o.id === c.id) ? c.id : "co" + newId().slice(-8);
+        out.push({ id, name });
+      }
+      for (const o of old) if (!out.some((c) => c.id === o.id)) bad("Компанию «" + o.name + "» удалить нельзя: к ней привязаны заявки. Её можно переименовать.");
+      if (!out.length) bad("Укажите хотя бы одну компанию.");
+      await st.setJSON("meta/companies", out);
+      return json({ companies: out });
+    }
 
     if (path === "password" && m === "POST") {
       if (!checkPw(body.old, me)) return fail(403, "wrong_password", "Текущий пароль неверный.");
@@ -464,6 +491,7 @@ export default async (req) => {
     if (path === "req" && m === "POST") {
       const kind = body.kind === "memo" ? "memo" : "invoice";
       const f = readFields(body, kind);
+      f.company = await readCompany(st, body);
       // paper: счёт уже согласован на бумаге (визы на скане) — вносит бухгалтерия или администратор,
       // согласующие сразу отмечаются «согласовано», заявка уходит в оплату.
       const paper = body.paper === true;
@@ -595,6 +623,7 @@ export default async (req) => {
         const cur = await st.get(key, { type: "json" });
         if (!cur) return fail(404, "not_found", "Заявка не найдена.");
         const f = readFields(body, cur.kind);
+        f.company = await readCompany(st, body, cur.company);
         const approvers = await readApprovers(st, me, body.approvers);
         const keep = Array.isArray(body.keepFiles) ? body.keepFiles : [];
         const add = Array.isArray(body.files) ? body.files : [];
@@ -660,7 +689,9 @@ export default async (req) => {
     }
     if (path === "cash" && m === "GET") {
       if (!seesAllAR(me)) return fail(403, "forbidden", "Нет доступа.");
-      return json({ cash: (await st.get("meta/cash", { type: "json" })) || null });
+      const cos = await getCompanies(st), byCo = {};
+      for (const c of cos) byCo[c.id] = (await st.get(cashKey(c.id), { type: "json" })) || null;
+      return json({ cash: byCo[cos[0].id], byCo });
     }
     if (path === "cash" && m === "POST") {
       if (!me.accountant && !me.admin) return fail(403, "forbidden", "Остаток указывает бухгалтерия.");
@@ -670,7 +701,8 @@ export default async (req) => {
         if (v !== "") { const n = Math.round(Number(v) * 100) / 100; if (!Number.isFinite(n)) bad("Неверная сумма."); bal[c] = n; }
       }
       const cash = { bal, at: Date.now(), by: me.login, name: me.name };
-      await st.setJSON("meta/cash", cash);
+      const co = await readCompany(st, body);
+      await st.setJSON(cashKey(co), cash);
       return json({ cash });
     }
     if (path === "ar" && m === "GET") {
@@ -681,6 +713,7 @@ export default async (req) => {
     }
     if (path === "ar" && m === "POST") {
       const f = readAR(body);
+      f.company = await readCompany(st, body);
       let owner = me;
       if (body.owner && norm(body.owner) !== me.login) {
         if (!me.admin && !me.accountant) bad("Ответственного может выбрать только бухгалтерия или администратор.");
@@ -724,6 +757,7 @@ export default async (req) => {
       let r;
       if (action === "update") {
         const f = readAR(body);
+        f.company = await readCompany(st, body, (await st.get(key, { type: "json" }))?.company);
         r = await mutate(st, key, (r) => {
           if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Изменить может ответственный или бухгалтерия.");
           Object.assign(r, f);
