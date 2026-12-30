@@ -116,6 +116,7 @@ const publicUser = (u) => ({
   login: u.login, name: u.name, position: u.position || "",
   admin: !!u.admin, approver: !!u.approver, accountant: !!u.accountant, director: !!u.director, blocked: !!u.blocked, created: u.created,
   companies: Array.isArray(u.companies) ? u.companies : [],
+  tg: !!u.tg,
 });
 function validLogin(login) { if (!LOGIN_RE.test(login)) bad("Логин: 3–32 латинские буквы, цифры, точка, дефис или подчёркивание."); }
 function validPw(pw) {
@@ -409,6 +410,38 @@ async function sendFile(st, f, inline) {
   });
 }
 
+// ---------- Telegram-уведомления ----------
+// Ключ бота: переменная TELEGRAM_BOT_TOKEN в настройках Netlify. Без неё уведомлений нет, сайт работает как раньше.
+const tgToken = () => process.env.TELEGRAM_BOT_TOKEN || "";
+const TG_API = () => process.env.TG_API || "https://api.telegram.org";
+const tgSecret = () => crypto.createHash("sha256").update("tg-hook:" + tgToken()).digest("hex").slice(0, 40);
+async function tgCall(method, payload) {
+  if (!tgToken()) return null;
+  try {
+    const r = await fetch(`${TG_API()}/bot${tgToken()}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(4000) });
+    return await r.json();
+  } catch (e) { console.error("telegram", method, e.message); return null; }
+}
+const escH = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const tgMoney = (a, c) => Number(a || 0).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (c === "KZT" ? "₸" : c);
+const reqNoTxt = (r) => "№ " + String(r.no || 0).padStart(4, "0");
+const URG_TXT = { urgent: "⚡ Срочно", asap: "🔥 Очень срочно" };
+// Строка о заявке. В коротком режиме — без клиента и суммы (данные не уходят в Telegram).
+const reqLine = (r, brief) => brief ? `<b>${reqNoTxt(r)}</b>` : `<b>${reqNoTxt(r)}</b> · ${escH(r.client)} → ${escH(r.agent)}\n${tgMoney(r.amount, r.currency)}${URG_TXT[r.urgency] ? " · " + URG_TXT[r.urgency] : ""}`;
+async function tgMeta(st) { return (await st.get("meta/tg", { type: "json" })) || {}; }
+// Отправить уведомление: только тем, кто подключил Telegram и вправе видеть запись.
+async function notify(st, logins, text, link, { except, can } = {}) {
+  if (!tgToken()) return;
+  const uniq = [...new Set(logins.filter(Boolean))].filter((l) => l !== except);
+  if (!uniq.length) return;
+  const users = (await Promise.all(uniq.map((l) => st.get("users/" + l, { type: "json" })))).filter((u) => u && u.tg && !u.blocked && (!can || can(u)));
+  await Promise.allSettled(users.map((u) => tgCall("sendMessage", {
+    chat_id: u.tg, text, parse_mode: "HTML", disable_web_page_preview: true,
+    reply_markup: link ? { inline_keyboard: [[{ text: "Открыть на сайте", url: link }]] } : undefined,
+  })));
+}
+const accountantsOf = async (st) => (await allUsers(st)).filter((u) => u.accountant && !u.blocked).map((u) => u.login);
+
 export default async (req) => {
   const st = getStore({ name: "approvals", consistency: "strong" });
   const url = new URL(req.url);
@@ -440,6 +473,33 @@ export default async (req) => {
       return json({ token: await sign(st, u), user: publicUser(u) });
     }
 
+    // Сообщения боту: /start <код> привязывает Telegram к сотруднику
+    if (path === "tg/hook" && m === "POST") {
+      if (!tgToken() || req.headers.get("x-telegram-bot-api-secret-token") !== tgSecret()) return fail(403, "forbidden", "Нет доступа.");
+      const msg = body.message, chat = msg?.chat?.id, text = String(msg?.text || "").trim();
+      if (!chat || msg.chat.type !== "private") return json({ ok: true });
+      const reply = (t) => tgCall("sendMessage", { chat_id: chat, text: t, parse_mode: "HTML" });
+      const code = (text.match(/^\/start\s+([a-z0-9]{8,40})$/i) || [])[1];
+      if (code) {
+        const l = await st.get("tglink/" + code, { type: "json" });
+        await st.delete("tglink/" + code);
+        if (!l || l.exp < Date.now()) { await reply("Ссылка устарела. На сайте нажмите «🔔 Telegram» → «Подключить» ещё раз."); return json({ ok: true }); }
+        const u = await st.get("users/" + l.login, { type: "json" });
+        if (!u || u.blocked) return json({ ok: true });
+        for (const o of await allUsers(st)) if (o.tg === chat && o.login !== u.login) { delete o.tg; await st.setJSON("users/" + o.login, o); }
+        u.tg = chat; await st.setJSON("users/" + u.login, u);
+        await reply(`✅ Готово, <b>${escH(u.name)}</b>! Telegram подключён.\n\nСюда будут приходить: заявки на согласование, решения по вашим заявкам, комментарии и оплаты.\n\nОтключить: /stop`);
+        return json({ ok: true });
+      }
+      if (/^\/stop/i.test(text)) {
+        for (const o of await allUsers(st)) if (o.tg === chat) { delete o.tg; await st.setJSON("users/" + o.login, o); }
+        await reply("Уведомления отключены. Подключить снова можно на сайте: «🔔 Telegram».");
+        return json({ ok: true });
+      }
+      await reply("Я присылаю уведомления с сайта согласования счетов. Отвечать здесь не нужно — откройте заявку по кнопке под сообщением.");
+      return json({ ok: true });
+    }
+
     if (path === "login" && m === "POST") {
       const login = norm(body.login);
       const u = LOGIN_RE.test(login) ? await st.get("users/" + login, { type: "json" }) : null;
@@ -459,7 +519,43 @@ export default async (req) => {
     const me = await verify(st, req);
     if (!me) return fail(401, "unauthorized", "Сеанс истёк. Войдите снова.");
 
-    if (path === "me" && m === "GET") return json({ user: publicUser(me) });
+    if (path === "me" && m === "GET") return json({ user: { ...publicUser(me), tg: !!me.tg }, tgBot: !!tgToken() && !!(await tgMeta(st)).username });
+    if (path === "tg/link" && m === "POST") {
+      const meta = await tgMeta(st);
+      if (!tgToken() || !meta.username) bad("Администратор ещё не подключил Telegram-бота.");
+      const code = crypto.randomBytes(12).toString("hex");
+      await st.setJSON("tglink/" + code, { login: me.login, exp: Date.now() + 15 * 60 * 1000 });
+      return json({ url: `https://t.me/${meta.username}?start=${code}` });
+    }
+    if (path === "tg/unlink" && m === "POST") {
+      const u = await st.get("users/" + me.login, { type: "json" });
+      if (u?.tg) { await tgCall("sendMessage", { chat_id: u.tg, text: "Уведомления отключены на сайте." }); delete u.tg; await st.setJSON("users/" + u.login, u); }
+      return json({ ok: true });
+    }
+    if (path === "tg/test" && m === "POST") {
+      if (!me.tg) bad("Сначала подключите Telegram.");
+      const r = await tgCall("sendMessage", { chat_id: me.tg, text: "🔔 Проверка: уведомления работают." });
+      if (!r?.ok) bad("Telegram не принял сообщение. Откройте бота и нажмите «Запустить» (Start).");
+      return json({ ok: true });
+    }
+    if (path === "admin/tg" && (m === "GET" || m === "POST")) {
+      if (!me.admin) return fail(403, "forbidden", "Только администратор.");
+      const meta = await tgMeta(st);
+      if (m === "POST") {
+        if (body.brief !== undefined) meta.brief = !!body.brief;
+        if (body.connect) {
+          if (!tgToken()) bad("Ключ бота не найден. Добавьте переменную TELEGRAM_BOT_TOKEN в настройках Netlify и сделайте новую выкладку.");
+          const who = await tgCall("getMe", {});
+          if (!who?.ok) bad("Telegram не принял ключ бота. Проверьте TELEGRAM_BOT_TOKEN.");
+          const hook = await tgCall("setWebhook", { url: url.origin + "/api/tg/hook", secret_token: tgSecret(), allowed_updates: ["message"] });
+          if (!hook?.ok) bad("Не удалось подключить бота: " + (hook?.description || "нет ответа"));
+          meta.username = who.result.username; meta.at = Date.now();
+        }
+        await st.setJSON("meta/tg", meta);
+      }
+      const linked = (await allUsers(st)).filter((u) => u.tg).length;
+      return json({ token: !!tgToken(), username: meta.username || "", brief: !!meta.brief, linked });
+    }
     if (path === "rates" && m === "GET") return json(await getRates(st));
     if (path === "companies" && m === "GET") return json({ companies: (await getCompanies(st)).filter((c) => coOk(me, c.id)) });
     if (path === "admin/companies" && m === "POST") {
@@ -537,6 +633,10 @@ export default async (req) => {
       log(r, me, "created", (paper ? "Внесено по бумажному согласованию: " : "Отправлено на согласование: ") + approvers.map((a) => a.name).join(", "));
       if (paper) log(r, { login: "system", name: "Система" }, "all_approved", "Согласовано на бумаге. Передано в бухгалтерию.");
       await st.setJSON("req/" + r.id, r, { onlyIfNew: true });
+      if (!paper) {
+        const brief = (await tgMeta(st)).brief;
+        await notify(st, approvers.map((a) => a.login), `📥 <b>Вам на согласование</b>\n${reqLine(r, brief)}\nот ${escH(me.name)}`, url.origin + "/#/req/" + r.id, { except: me.login, can: (u) => canSee(u, r) });
+      }
       return json({ request: r });
     }
 
@@ -593,6 +693,14 @@ export default async (req) => {
           recompute(r);
           if (was !== r.status && r.status === "approved") log(r, { login: "system", name: "Система" }, "all_approved", "Все согласовали. Передано в бухгалтерию.");
         });
+        {
+          const brief = (await tgMeta(st)).brief, link = url.origin + "/#/req/" + r.id, can = (u) => canSee(u, r);
+          if (decision === "reject") await notify(st, [r.author], `⛔ <b>${escH(me.name)} отклонил(а)</b>\n${reqLine(r, brief)}\nПричина: ${escH(comment)}`, link, { except: me.login, can });
+          else if (r.status === "approved") {
+            await notify(st, [r.author], `🎉 <b>Все согласовали</b> — заявка передана в бухгалтерию\n${reqLine(r, brief)}`, link, { except: me.login, can });
+            await notify(st, await accountantsOf(st), `💳 <b>К оплате</b>: все согласовали\n${reqLine(r, brief)}`, link, { except: me.login, can });
+          } else await notify(st, [r.author], `✅ <b>${escH(me.name)} согласовал(а)</b>${comment ? ": " + escH(comment) : ""}\n${reqLine(r, brief)}\nЖдём остальных: ${r.approvers.filter((a) => a.status === "pending").map((a) => escH(a.name)).join(", ")}`, link, { except: me.login, can });
+        }
         return json({ request: r });
       }
 
@@ -646,6 +754,7 @@ export default async (req) => {
           r.payment = { by: me.login, name: me.name, at: Date.now(), comment, files };
           log(r, me, "paid", comment);
         });
+        await notify(st, [r.author], `💳 <b>Оплачено</b>${comment ? ": " + escH(comment) : ""}\n${reqLine(r, (await tgMeta(st)).brief)}`, url.origin + "/#/req/" + r.id, { except: me.login, can: (u) => canSee(u, r) });
         return json({ request: r });
       }
 
@@ -656,6 +765,12 @@ export default async (req) => {
           if (!canSee(me, r)) throw new HttpError(404, "not_found", "Заявка не найдена.");
           log(r, me, "comment", text);
         });
+        {
+          // автору, согласующим, тем, кто уже писал, и бухгалтерии, если заявка у неё
+          const to = [r.author, ...r.approvers.map((a) => a.login), ...(r.history || []).filter((h) => h.action === "comment").map((h) => h.login), r.payment?.by];
+          if (r.status === "approved") to.push(...(await accountantsOf(st)));
+          await notify(st, to, `💬 <b>${escH(me.name)}</b> — комментарий\n${reqLine(r, (await tgMeta(st)).brief)}\n«${escH(text)}»`, url.origin + "/#/req/" + r.id, { except: me.login, can: (u) => canSee(u, r) });
+        }
         return json({ request: r });
       }
 
@@ -681,6 +796,7 @@ export default async (req) => {
           Object.assign(r, f, { files, approvers, status: "pending", round: (r.round || 1) + 1 });
           log(r, me, "resubmitted", clean(body.note, 500) || "Исправлено и отправлено заново: " + approvers.map((a) => a.name).join(", "));
         });
+        await notify(st, approvers.map((a) => a.login), `🔁 <b>Исправлено и снова на согласовании</b>\n${reqLine(r, (await tgMeta(st)).brief)}${body.note ? "\nЧто исправили: " + escH(clean(body.note, 500)) : ""}`, url.origin + "/#/req/" + r.id, { except: me.login, can: (u) => canSee(u, r) });
         return json({ request: r });
       }
 
@@ -849,6 +965,7 @@ export default async (req) => {
           r.payments.push({ id: newId(), date: d, amount, comment: clean(body.comment, 500), files: add, by: me.login, name: me.name, at: Date.now() });
           log(r, me, "ar_paid", amount.toLocaleString("ru-RU") + " " + r.currency + " от " + d.split("-").reverse().join(".") + (body.comment ? ". " + clean(body.comment, 500) : ""));
         });
+        await notify(st, [r.owner], `💰 <b>Клиент оплатил</b>: ${tgMoney(amount, r.currency)}\n<b>Д-${String(r.no).padStart(4, "0")}</b>${(await tgMeta(st)).brief ? "" : " · " + escH(r.client)}`, url.origin + "/#/ard/" + r.id, { except: me.login, can: (u) => canSeeAR(u, r) });
       } else if (action === "unpay") {
         if (!isBuh) return fail(403, "forbidden", "Поступления отмечает бухгалтерия.");
         r = await mutate(st, key, (r) => {
@@ -861,6 +978,7 @@ export default async (req) => {
         const text = clean(body.text, 2000);
         if (!text) bad("Пустой комментарий.");
         r = await mutate(st, key, (r) => { log(r, me, "comment", text); });
+        await notify(st, [r.owner, ...(r.history || []).filter((h) => h.action === "comment").map((h) => h.login)], `💬 <b>${escH(me.name)}</b> — комментарий к счёту клиенту\n<b>Д-${String(r.no).padStart(4, "0")}</b>${(await tgMeta(st)).brief ? "" : " · " + escH(r.client)}\n«${escH(text)}»`, url.origin + "/#/ard/" + r.id, { except: me.login, can: (u) => canSeeAR(u, r) });
       } else if (action === "cancel") {
         r = await mutate(st, key, (r) => {
           if (!isOwner(r) && !isBuh) throw new HttpError(403, "forbidden", "Отменить может ответственный или бухгалтерия.");
@@ -900,6 +1018,7 @@ export default async (req) => {
         assignee: who.login, assigneeName: who.name, author: me.login, authorName: me.name, history: [], created: Date.now() };
       log(t, me, "t_created", who.login !== me.login ? "Исполнитель: " + who.name : "");
       await st.setJSON("task/" + t.id, t, { onlyIfNew: true });
+      if (who.login !== me.login) await notify(st, [who.login], `📋 <b>Новая задача</b> от ${escH(me.name)}\n${escH(t.title || "")}${t.due ? "\nСрок: " + t.due.split("-").reverse().join(".") : ""}`, url.origin + "/#/task/" + t.id);
       return json({ item: t });
     }
     if (path === "deadlines" && m === "POST") {

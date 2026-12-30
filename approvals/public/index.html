@@ -189,6 +189,12 @@ select.i.urgsel{width:auto;flex:none;height:auto;min-height:0;padding:4px 30px 4
 .rlist input{margin-top:3px}
 .dupw{border-radius:10px;padding:9px 12px;font-size:13px;background:#fff4c7;color:#5c4a00}
 .dupw.bad{background:#fde7e5;color:#9b1c13}
+.scanbox{margin-top:10px;border-radius:10px;padding:9px 12px;font-size:13px;background:#eef3f0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.scanbox.ok{background:#fff8d6}.scanbox.no{background:#f3f4f3;color:#5b6863}
+.i.autof{background:#fff8d6;border-color:#e8c400}
+.tgbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#e8f1fb;color:#1d3d66;padding:8px 18px;font-size:14px}
+.tgbar span{flex:1;min-width:220px}
+ol.steps{padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
 .cotag{display:inline-block;font-size:11px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .cohead{display:inline-block;font-size:13px;font-weight:700;color:#2b4fa0;background:#e3ebfb;border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:4px}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover{color:var(--ink,#13201b)}
@@ -622,11 +628,13 @@ function renderShell() {
       <button class="me" id="mebtn" aria-haspopup="true"><span class="avatar">${esc(initials(me.name))}</span><span class="nm">${esc(me.name)}</span></button>
       <div class="menu" id="menu" hidden>
         <div class="info"><b>${esc(me.name)}</b><div class="small muted">${esc(me.position || "")}${me.position ? " · " : ""}${esc(roles)}</div><div class="small faint">логин: ${esc(me.login)}</div></div>
+        <button id="m-tg">🔔 Telegram-уведомления${me.tg ? " ✓" : ""}</button>
         <button id="m-pw">🔑 Сменить пароль</button>
         <button id="m-out">↩ Выйти</button>
       </div>
     </div>
   </div>
+  ${tgBot && !me.tg && !localStorage.getItem("appr_tghide") ? `<div class="tgbar"><span>🔔 <b>Получайте уведомления в Telegram</b> — о заявках на согласование, решениях, комментариях и оплатах.</span><button class="btn primary sm" id="tgb1">Подключить</button><button class="btn ghost sm" id="tgx" title="Скрыть">✕</button></div>` : ""}
   <nav class="tabs">${tabs.map(([k, t, n]) => `<a href="#/${k}" class="${route === k ? "on" : ""}">${t}${n ? `<span class="badge">${n}</span>` : ""}</a>`).join("")}</nav>
   </header>
   <main id="view"></main>`;
@@ -638,6 +646,9 @@ function bindShell() {
   $("#m-out").onclick = () => logout();
   if ($("#cosel")) $("#cosel").onchange = (e) => { curCo = e.target.value; localStorage.setItem("appr_co", curCo); applyCo(); cache.cash = cashOf(cache.cashResp); router(); };
   $("#m-pw").onclick = () => { menu.hidden = true; changePassword(); };
+  $("#m-tg").onclick = () => { menu.hidden = true; tgForm(); };
+  if ($("#tgb1")) $("#tgb1").onclick = () => tgForm();
+  if ($("#tgx")) $("#tgx").onclick = () => { localStorage.setItem("appr_tghide", "1"); $(".tgbar").remove(); };
   $("#gref").onclick = async (e) => {
     const b = e.currentTarget; if (b.classList.contains("on")) return;
     b.classList.add("on");
@@ -877,6 +888,7 @@ async function viewForm(view, editId, kindArg) {
           <label class="btn">📷 Сфотографировать<input type="file" id="fc" accept="image/*" capture="environment" hidden></label>
         </div>
         <div class="files" id="flist"></div>
+        <div class="scanbox" id="scanbox" hidden></div>
       </div>
       <div class="grid2">
         ${memo ? `<label class="f">За что платим (кратко)<input class="i" name="client" required value="${v("client")}" placeholder="Например: простой контейнера в порту 3 дня"></label>
@@ -933,9 +945,41 @@ async function viewForm(view, editId, kindArg) {
         if (total > MAX_TOTAL) throw new Error("Вместе больше 4 МБ. Уберите лишние файлы.");
         const up = await uploadFile(f);
         item.id = up.id; item.status = "done";
+        if (!r && !scanned) { scanned = true; autoRead(f); }
       } catch (e) { item.status = "err"; item.err = e.message; }
       drawFiles();
     }
+  };
+  // Чтение счёта: подставляем пустые поля, менеджер проверяет
+  let scanned = false;
+  const autoRead = async (f) => {
+    const box = $("#scanbox"); if (!box) return;
+    box.hidden = false; box.className = "scanbox";
+    box.innerHTML = `<span class="spin"></span> <b>Читаем счёт…</b> <span class="small muted" id="scanstep">первый раз может занять до 20 секунд</span>`;
+    try {
+      const { readInvoice } = await import("/scan.js");
+      const res = await readInvoice(f, { companies, onStep: (t) => { const el = $("#scanstep"); if (el) el.textContent = t; } });
+      const form = $("#rqf") || view.querySelector("form");
+      const put = (name, val, label) => {
+        const el = form.querySelector(`[name="${name}"]`);
+        if (!el || val == null || val === "" || (el.value && el.tagName !== "SELECT")) return null;
+        el.value = el.tagName === "INPUT" && name === "amount" ? String(val).replace(".", ",") : val;
+        el.classList.add("autof"); el.addEventListener("input", () => el.classList.remove("autof"), { once: true });
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return label;
+      };
+      const got = [];
+      if (res.company && multiCo()) { const sel = form.querySelector('select[name="company"]'); if (sel && sel.value !== res.company && !sel.dataset.touched) got.push(put("company", res.company, "компания")); }
+      got.push(put("agent", res.agent, memo ? "получатель" : "агент"));
+      const amt = put("amount", res.amount, "сумма");
+      got.push(amt);
+      if (amt && res.currency) got.push(put("currency", res.currency, "валюта"));
+      if (!memo) got.push(put("purpose", res.purpose, "назначение"));
+      const list = got.filter(Boolean);
+      if (!list.length) { box.className = "scanbox no"; box.innerHTML = "Не получилось прочитать счёт — заполните поля вручную."; return; }
+      box.className = "scanbox ok";
+      box.innerHTML = `✨ <b>Из счёта подставлено:</b> ${list.join(", ")}. Поля выделены жёлтым — <b>проверьте</b>${res.source === "ocr" ? ". Это скан: особенно сверьте сумму" : ""}.`;
+    } catch (x) { box.className = "scanbox no"; box.innerHTML = "Не получилось прочитать счёт: " + esc(x.message) + ". Заполните поля вручную."; }
   };
   $("#fi").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
   $("#fc").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
@@ -1574,6 +1618,67 @@ function viewExport(view) {
   };
 }
 
+// ---------- Telegram ----------
+function tgForm() {
+  if (!tgBot) {
+    const m = modal(`<h2>🔔 Telegram-уведомления</h2><p class="muted">Администратор ещё не подключил бота. Как только подключит — здесь появится кнопка.</p><div class="row" style="justify-content:flex-end"><button class="btn" id="tgcx">Понятно</button></div>`);
+    $("#tgcx").onclick = m.close; return;
+  }
+  const m = modal(`<h2>🔔 Telegram-уведомления</h2><div id="tgbody" class="stack"></div><div class="err" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="tgcx">Закрыть</button></div>`);
+  let timer = null;
+  const close = () => { clearInterval(timer); m.close(); };
+  $("#tgcx").onclick = close;
+  const draw = () => {
+    $("#tgbody").innerHTML = me.tg
+      ? `<div class="dupw" style="background:#e2f3ea;color:#1f6f4a">✅ <b>Telegram подключён.</b> Уведомления приходят вам в Telegram.</div>
+         <p class="small muted">Приходят: заявки на согласование, решения по вашим заявкам, комментарии, оплаты${me.accountant ? ", заявки к оплате" : ""}.</p>
+         <div class="row"><button class="btn" id="tgtest">Прислать проверочное сообщение</button><button class="btn no" id="tgoff">Отключить</button></div>`
+      : `<ol class="steps"><li>Нажмите <b>«Открыть Telegram»</b> — откроется наш бот.</li><li>В боте нажмите <b>«Запустить»</b> (Start).</li><li>Вернитесь сюда — увидите «Подключено».</li></ol>
+         <button class="btn primary lg" id="tgopen">Открыть Telegram</button>
+         <p class="small faint">На компьютере без Telegram откройте сайт на телефоне и подключите там.</p>`;
+    if ($("#tgopen")) $("#tgopen").onclick = (e) => busy(e.currentTarget, async () => {
+      try {
+        const w = window.open("about:blank", "_blank");
+        const { url } = await api("POST", "tg/link");
+        if (w) w.location = url; else location.href = url;
+        $("#tgopen").textContent = "Ждём, когда нажмёте «Запустить» в боте…";
+        clearInterval(timer);
+        let n = 0;
+        timer = setInterval(async () => {
+          if (++n > 60) return clearInterval(timer);
+          try { const d = await api("GET", "me"); if (d.user.tg) { me = d.user; clearInterval(timer); draw(); toast("Telegram подключён 🔔"); if ($(".tgbar")) $(".tgbar").remove(); } } catch {}
+        }, 3000);
+      } catch (x) { showErr($(".err", m.root), x); }
+    });
+    if ($("#tgtest")) $("#tgtest").onclick = (e) => busy(e.currentTarget, async () => { try { await api("POST", "tg/test"); toast("Отправлено — проверьте Telegram"); } catch (x) { showErr($(".err", m.root), x); } });
+    if ($("#tgoff")) $("#tgoff").onclick = (e) => busy(e.currentTarget, async () => { try { await api("POST", "tg/unlink"); me.tg = false; draw(); toast("Уведомления отключены"); } catch (x) { showErr($(".err", m.root), x); } });
+  };
+  draw();
+}
+async function adminTgForm() {
+  const m = modal(`<h2>🤖 Telegram-бот</h2><div id="atg" class="stack"><span class="spin"></span></div><div class="err" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="atcx">Закрыть</button></div>`);
+  m.root.style.maxWidth = "620px";
+  $("#atcx").onclick = m.close;
+  const draw = (d) => {
+    $("#atg").innerHTML = `
+      ${d.username ? `<div class="dupw" style="background:#e2f3ea;color:#1f6f4a">✅ Бот подключён: <b>@${esc(d.username)}</b>. Подключили Telegram: <b>${d.linked}</b> сотр.</div>`
+        : d.token ? `<div class="dupw">Ключ бота найден. Нажмите «Подключить бота».</div>` : `<div class="dupw">Бот ещё не создан. Это делается один раз, ~3 минуты:</div>
+        <ol class="steps">
+          <li>В Telegram откройте <b>@BotFather</b> → <b>/newbot</b>. Имя: например, «Согласование счетов». Адрес: например, <b>zhebe_scheta_bot</b>.</li>
+          <li>BotFather пришлёт <b>ключ</b> (длинная строка с двоеточием). <b>Никому его не пересылайте.</b></li>
+          <li>Netlify → ваш проект → <b>Project configuration → Environment variables → Add a variable</b>: имя <b class="mono">TELEGRAM_BOT_TOKEN</b>, значение — ключ. Отметьте «Contains secret values».</li>
+          <li>Попросите меня сделать любую выкладку (или Deploys → Trigger deploy) — потом вернитесь сюда и нажмите «Подключить бота».</li>
+        </ol>`}
+      <label class="check"><input type="checkbox" id="atbrief" ${d.brief ? "checked" : ""}><span><b>Короткие уведомления</b><div class="small muted">Без клиента и суммы — только номер заявки и кнопка «Открыть». Данные заявок не уходят в Telegram.</div></span></label>
+      <div class="row"><button class="btn primary" id="atcon" ${d.token ? "" : "disabled"}>${d.username ? "Переподключить бота" : "Подключить бота"}</button></div>`;
+    $("#atbrief").onchange = async (e) => { try { draw(await api("POST", "admin/tg", { brief: e.target.checked })); toast("Сохранено"); } catch (x) { showErr($(".err", m.root), x); } };
+    $("#atcon").onclick = (e) => busy(e.currentTarget, async () => { try { const r = await api("POST", "admin/tg", { connect: true }); tgBot = !!r.username; draw(r); toast("Бот подключён 🤖"); } catch (x) { showErr($(".err", m.root), x); } });
+  };
+  try { draw(await api("GET", "admin/tg")); } catch (x) { showErr($(".err", m.root), x); }
+}
+
 // ---------- компании (админ) ----------
 function companiesForm() {
   const list = companies.map((c) => ({ ...c }));
@@ -1642,13 +1747,13 @@ function bulkForm(existing) {
 
 const genPw = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let s = ""; const r = crypto.getRandomValues(new Uint32Array(8)); for (const x of r) s += a[x % a.length]; return s; };
 function rolesHtml(u) {
-  return `<span class="roles">${u.admin ? '<span class="role a">Админ</span>' : ""}${u.approver ? '<span class="role p">Согласующий</span>' : ""}${u.accountant ? '<span class="role b">Бухгалтерия</span>' : ""}${!u.admin && !u.approver && !u.accountant ? '<span class="role">Менеджер / логист</span>' : ""}${u.blocked ? '<span class="role x">Доступ закрыт</span>' : ""}${u.companies?.length && multiCo() ? u.companies.map((id) => `<span class="cotag">${esc(coShort(id))}</span>`).join("") : ""}</span>`;
+  return `<span class="roles">${u.admin ? '<span class="role a">Админ</span>' : ""}${u.approver ? '<span class="role p">Согласующий</span>' : ""}${u.accountant ? '<span class="role b">Бухгалтерия</span>' : ""}${!u.admin && !u.approver && !u.accountant ? '<span class="role">Менеджер / логист</span>' : ""}${u.blocked ? '<span class="role x">Доступ закрыт</span>' : ""}${u.tg ? '<span class="role" title="Telegram подключён">🔔 Telegram</span>' : ""}${u.companies?.length && multiCo() ? u.companies.map((id) => `<span class="cotag">${esc(coShort(id))}</span>`).join("") : ""}</span>`;
 }
 async function viewUsers(view) {
   const { users } = await api("GET", "admin/users");
   view.innerHTML = `
   <div class="head"><div class="stack" style="gap:2px;flex:1"><h1>Сотрудники</h1><p class="muted small">Выдайте каждому логин и пароль. Создавать заявки могут все; согласующих и бухгалтерию отметьте галочками.</p></div>
-  <div class="row"><button class="btn" id="cosbtn">🏢 Компании</button><button class="btn" id="bulku">📋 Добавить списком из Excel</button><button class="btn primary" id="addu">＋ Добавить сотрудника</button></div></div>
+  <div class="row"><button class="btn" id="tgadm">🤖 Telegram</button><button class="btn" id="cosbtn">🏢 Компании</button><button class="btn" id="bulku">📋 Добавить списком из Excel</button><button class="btn primary" id="addu">＋ Добавить сотрудника</button></div></div>
   <div class="card">
     <div class="tbl"><table class="t"><thead><tr><th>ФИО</th><th>Логин</th><th>Роли</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr data-u="${esc(u.login)}" style="${u.blocked ? "opacity:.6" : ""}"><td><b>${esc(u.name)}</b><div class="small muted">${esc(u.position)}</div></td><td class="mono">${esc(u.login)}</td><td>${rolesHtml(u)}</td><td style="text-align:right"><button class="btn sm">Изменить</button></td></tr>`).join("")}
@@ -1658,6 +1763,7 @@ async function viewUsers(view) {
   $("#addu").onclick = () => userForm(null);
   $("#bulku").onclick = () => bulkForm(users);
   $("#cosbtn").onclick = () => companiesForm();
+  $("#tgadm").onclick = () => adminTgForm();
   $$("[data-u]").forEach((el) => (el.onclick = () => userForm(users.find((u) => u.login === el.dataset.u))));
 }
 function userForm(u) {
@@ -2713,8 +2819,9 @@ function viewFin(view) {
 }
 
 // ---------- start ----------
+let tgBot = false;
 async function start() {
-  try { me = (await api("GET", "me")).user; }
+  try { const d = await api("GET", "me"); me = d.user; tgBot = !!d.tgBot; }
   catch { return; }
   try { const d = await api("GET", "companies"); if (d.companies?.length) companies = d.companies; } catch {}
   if ((curCo && !companies.some((c) => c.id === curCo)) || !canSwitchCo()) curCo = "";
