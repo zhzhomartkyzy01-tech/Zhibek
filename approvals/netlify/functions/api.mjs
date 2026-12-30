@@ -412,15 +412,16 @@ async function sendFile(st, f, inline) {
 
 // ---------- Telegram-уведомления ----------
 // Ключ бота: переменная TELEGRAM_BOT_TOKEN в настройках Netlify. Без неё уведомлений нет, сайт работает как раньше.
-const tgToken = () => process.env.TELEGRAM_BOT_TOKEN || "";
+// лишние пробелы, кавычки и приставку «bot» при вставке убираем
+const tgToken = () => String(process.env.TELEGRAM_BOT_TOKEN || "").trim().replace(/^["']|["']$/g, "").replace(/^bot(?=\d)/i, "").trim();
 const TG_API = () => process.env.TG_API || "https://api.telegram.org";
 const tgSecret = () => crypto.createHash("sha256").update("tg-hook:" + tgToken()).digest("hex").slice(0, 40);
-async function tgCall(method, payload) {
+async function tgCall(method, payload, ms = 4000) {
   if (!tgToken()) return null;
   try {
-    const r = await fetch(`${TG_API()}/bot${tgToken()}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(4000) });
+    const r = await fetch(`${TG_API()}/bot${tgToken()}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(ms) });
     return await r.json();
-  } catch (e) { console.error("telegram", method, e.message); return null; }
+  } catch (e) { console.error("telegram", method, e.message); return { ok: false, timeout: true, description: e.message }; }
 }
 const escH = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const tgMoney = (a, c) => Number(a || 0).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (c === "KZT" ? "₸" : c);
@@ -545,9 +546,10 @@ export default async (req) => {
         if (body.brief !== undefined) meta.brief = !!body.brief;
         if (body.connect) {
           if (!tgToken()) bad("Ключ бота не найден. Добавьте переменную TELEGRAM_BOT_TOKEN в настройках Netlify и сделайте новую выкладку.");
-          const who = await tgCall("getMe", {});
-          if (!who?.ok) bad("Telegram не принял ключ бота. Проверьте TELEGRAM_BOT_TOKEN.");
-          const hook = await tgCall("setWebhook", { url: url.origin + "/api/tg/hook", secret_token: tgSecret(), allowed_updates: ["message"] });
+          const who = await tgCall("getMe", {}, 5500);
+          if (who?.timeout) bad("Telegram не ответил вовремя. Нажмите «Подключить бота» ещё раз через минуту.");
+          if (!who?.ok) bad(who?.error_code === 401 || who?.error_code === 404 ? "Telegram не принял ключ бота: ключ неверный. Скопируйте его заново у @BotFather (команда /token) и замените TELEGRAM_BOT_TOKEN в Netlify, затем нужна выкладка." : "Telegram ответил ошибкой: " + (who?.description || "неизвестно"));
+          const hook = await tgCall("setWebhook", { url: url.origin + "/api/tg/hook", secret_token: tgSecret(), allowed_updates: ["message"] }, 3500);
           if (!hook?.ok) bad("Не удалось подключить бота: " + (hook?.description || "нет ответа"));
           meta.username = who.result.username; meta.at = Date.now();
         }
