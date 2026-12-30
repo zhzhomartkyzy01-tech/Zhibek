@@ -569,8 +569,19 @@ export default async (req) => {
         const id = old.some((o) => o.id === c.id) ? c.id : "co" + newId().slice(-8);
         out.push({ id, name });
       }
-      for (const o of old) if (!out.some((c) => c.id === o.id)) bad("Компанию «" + o.name + "» удалить нельзя: к ней привязаны заявки. Её можно переименовать.");
       if (!out.length) bad("Укажите хотя бы одну компанию.");
+      // удалить можно только компанию без заявок и счетов дебиторки
+      const gone = old.filter((o) => !out.some((c) => c.id === o.id));
+      if (gone.length) {
+        const coOf = (x) => x.company || DEFAULT_CO.id;
+        const reqs = await readAllReqs(st), ars = (await readAllReqs(st, "ar/")).filter((x) => !x.cancelled);
+        for (const o of gone) {
+          const nr = reqs.filter((x) => coOf(x) === o.id).length, na = ars.filter((x) => coOf(x) === o.id).length;
+          if (nr || na) bad(`Компанию «${o.name}» удалить нельзя: к ней привязаны ${[nr && "заявки (" + nr + ")", na && "счета в дебиторке (" + na + ")"].filter(Boolean).join(" и ")}. Сначала перенесите их в другую компанию: в карточке — строка «Компания», выберите другую. Или переименуйте компанию.`);
+        }
+        // доступ сотрудников не трогаем: у кого была только эта компания, тот не увидит ничего (пустой список значил бы «все компании»)
+        for (const o of gone) if (o.id !== DEFAULT_CO.id) await st.delete(cashKey(o.id));
+      }
       await st.setJSON("meta/companies", out);
       return json({ companies: out });
     }

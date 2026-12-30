@@ -1816,7 +1816,7 @@ function companiesForm() {
   $("#coadd").onclick = () => { list.push({ id: "", name: "" }); draw(); $$("#colist input").pop().focus(); };
   $("#cocx").onclick = m.close;
   $("#cook").onclick = (e) => busy(e.currentTarget, async () => {
-    try { const d = await api("POST", "admin/companies", { companies: list }); companies = d.companies; m.close(); toast("Сохранено"); router(); } catch (x) { showErr(m.root.querySelector(".err"), x); }
+    try { const d = await api("POST", "admin/companies", { companies: list }); companies = d.companies; if (curCo && !companies.some((c) => c.id === curCo)) { curCo = ""; localStorage.setItem("appr_co", ""); } applyCo(); m.close(); toast("Сохранено"); router(); } catch (x) { showErr(m.root.querySelector(".err"), x); }
   });
 }
 
